@@ -1,5 +1,5 @@
 // Lê peso, tempo, cor e foto de um .3mf fatiado no Bambu Studio (é um zip). Tudo no aparelho, sem enviar nada.
-async function abrirZip(buf, quer) {
+export async function abrirZip(buf, quer) {
   const v = new DataView(buf), u = new Uint8Array(buf), out = {}; let e = buf.byteLength - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
   if (e < 0) throw new Error('zip');

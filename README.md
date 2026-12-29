@@ -40,7 +40,10 @@ Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da i
 ## Arquivos
 
 - `ler3mf.js`: lê peso, tempo e foto do arquivo fatiado
-- `arquivos.js`: guarda os `.3mf`
+- `arquivos.js`: guarda os modelos e as fotos
+- `estudio.js`: telas Modelos e Posts
+- `malha.js` e `visor.js`: leitura e visualização 3D de `.3mf` e `.stl`
+- `posts.js`: arte e legenda do Instagram
 
 - `calc.js`: contas de custo, preço, taxas e estoque
 - `store.js`: dados locais e sincronização

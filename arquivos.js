@@ -13,4 +13,5 @@ export async function enviar(id, blob) {
 }
 export const local = (id) => op('readonly', (s) => s.get(id)).catch(() => null);
 export async function guardar(id, blob) { let aqui = true; try { await op('readwrite', (s) => s.put(blob, id)); } catch { aqui = false; } const la = await enviar(id, blob); return { aqui, nuvem: la }; }
-export async function pegar(id) { return (await local(id)) || (temNuvem() && logado() ? (await remoto(id)).blob() : null); }
+export async function pegar(id) { return (await local(id)) || (temNuvem() && logado() ? baixarNuvem(id) : null); }
+async function baixarNuvem(id) { const b = await (await remoto(id)).blob(); op('readwrite', (s) => s.put(b, id)).catch(() => {}); return b; }

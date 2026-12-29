@@ -3,6 +3,8 @@ import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem
 import { ler3mf } from './ler3mf.js';
 import { guardar, pegar, enviar, local } from './arquivos.js';
 import { objeto, carretel, marca } from './art.js';
+import { estudio, miniatura } from './estudio.js';
+import { abrirMalha } from './malha.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const E = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -99,8 +101,7 @@ function vPreco() {
     ${inp('c-g', 'Peso da impressão', calc.g, 'g')}<div class="campo"><span>Tempo de impressão</span><div class="par"><span class="cx"><input id="c-h" aria-label="Horas" inputmode="numeric" value="${campoN(calc.h)}"><em>h</em></span><span class="cx"><input id="c-m" aria-label="Minutos" inputmode="numeric" value="${campoN(calc.m)}"><em>min</em></span></div></div>
     ${inp('c-qtd', 'Peças por impressão', calc.qtd)}${inp('c-manual', 'Trabalho manual por peça', calc.manual, 'min')}
     ${inp('c-extras', 'Extras por peça', calc.extras || '', 'R$', 'placeholder="argola, ímã"')}${inp('c-cobrar', 'Testar preço por peça', calc.cobrar || '', 'R$', 'placeholder="opcional"')}
-    <div class="acoes largo"><button class="b" data-a="pedirCalc">Criar pedido</button><button class="b vazado" data-a="salvarPeca">${catalogo ? 'Salvar alterações' : 'Guardar no catálogo'}</button>${catalogo ? '<button class="link" data-a="novaPeca">Calcular outra peça</button>' : ''}</div></section></div>
-  <section class="bloco"><h2>Catálogo</h2>${vivos('pecas').length ? `<ul class="lista simples cat">${vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)).map((p) => `<li><button class="abrir" data-a="abrirPeca" data-id="${p.id}">${p.foto ? `<img src="${E(p.foto)}" alt="">` : ''}<span class="quem"><b>${E(p.nome)}</b><span>${N(p.g / Math.max(1, p.qtd), 1)} g e ${tempo((p.h + p.m / 60) / Math.max(1, p.qtd))} por peça</span></span><span class="valor">${R(preco(custo(p, db.cfg).total, db.cfg.canais[0], db.cfg.margem) || 0)}<small>${E(db.cfg.canais[0].nome.toLowerCase())}</small></span></button>${p.arq ? `<button class="x" data-a="baixarArq" data-id="${p.id}" aria-label="Baixar o arquivo de ${E(p.nome)}">Arquivo</button>` : ''}<button class="x" data-a="apagar" data-k="pecas" data-id="${p.id}" aria-label="Apagar ${E(p.nome)}">Apagar</button></li>`).join('')}</ul>` : '<p>Guarde as peças que você vende sempre. O preço se atualiza sozinho quando o custo do filamento mudar.</p>'}</section>`;
+    <div class="acoes largo"><button class="b" data-a="pedirCalc">Criar pedido</button><button class="b vazado" data-a="salvarPeca">${catalogo ? 'Salvar alterações' : 'Guardar em Modelos'}</button>${catalogo ? '<button class="link" data-a="novaPeca">Calcular outra peça</button>' : ''}</div></section></div>`;
 }
 function saida(primeira) {
   const alvo = $('#saida'); if (!alvo) return;
@@ -178,7 +179,7 @@ function janela(titulo, corpo, botao, extra = '') { dlg.innerHTML = `<form metho
 let salvarJanela = () => {};
 const opc = (l, s) => l.map(([v, t]) => `<option value="${E(v)}" ${v === s ? 'selected' : ''}>${E(t)}</option>`).join('');
 function janelaPedido(o, avulsa) {
-  const pecas = vivos('pecas'), fil = vivos('filamentos'), novo = !o.id;
+  const pecas = vivos('pecas').filter((p) => p.g > 0 || p.id === o.pecaId), fil = vivos('filamentos'), novo = !o.id;
   if (novo && !avulsa && !pecas.length) { calc.cobrar = 0; ir('preco'); return toast('Calcule o preço da peça primeiro e depois toque em Criar pedido.'); }
   const lista = [...(avulsa || (!novo && !achar('pecas', o.pecaId)) ? [['', o.nome || avulsa.nome]] : []), ...pecas.map((p) => [p.id, p.nome])];
   janela(novo ? 'Novo pedido' : 'Pedido', `<label class="campo largo"><span>Peça</span><span class="cx"><select id="p-peca" ${novo ? '' : 'disabled'}>${opc(lista, o.pecaId ?? lista[0][0])}</select></span></label>
@@ -220,9 +221,9 @@ function baixar(b, nome) { const u = URL.createObjectURL(b); Object.assign(docum
 async function abrirArquivo(f) {
   lerCalc(); let d; try { d = await ler3mf(await f.arrayBuffer()); } catch { return toast('Não consegui ler. Escolha um arquivo .3mf do Bambu Studio.'); }
   if (!d) return toast('Este arquivo ainda não foi fatiado. No Bambu Studio, fatie e exporte o arquivo fatiado.');
-  let foto = null; if (d.png) try { const i = await createImageBitmap(new Blob([d.png], { type: 'image/png' })), c = Object.assign(document.createElement('canvas'), { width: 160, height: 160 }), e = 160 / Math.max(i.width, i.height); c.getContext('2d').drawImage(i, (160 - i.width * e) / 2, (160 - i.height * e) / 2, i.width * e, i.height * e); foto = c.toDataURL('image/webp', .8); } catch {}
+  let malha = null; try { malha = await abrirMalha(f, f.name); } catch {} const cor = calc.cor || vivos('filamentos')[0]?.cor || '#2F6FDE', foto = await miniatura(malha, d.png, cor);
   const min = Math.round(d.segundos / 60); blob = f;
-  calc = { ...calc, nome: calc.nome || f.name.replace(/(\.gcode)?\.3mf$/i, '').replace(/[_-]+/g, ' '), g: Math.round(d.gramas * 10) / 10, h: Math.floor(min / 60), m: min % 60, qtd: d.objetos, foto, arq: { nome: f.name } };
+  calc = { ...calc, nome: calc.nome || f.name.replace(/(\.gcode)?\.3mf$/i, '').replace(/[_-]+/g, ' '), g: Math.round(d.gramas * 10) / 10, h: Math.floor(min / 60), m: min % 60, qtd: d.objetos, foto, cor, dim: malha?.dim.map((k) => Math.round(k * 10) / 10) || null, arq: { nome: f.name } };
   mostrar(); toast(d.mesas > 1 ? `O arquivo tem ${d.mesas} mesas. Usei a primeira.` : `Preenchido. Confira se saem ${d.objetos} ${d.objetos > 1 ? 'peças' : 'peça'} por impressão.`);
 }
 function exemplos() {
@@ -234,17 +235,20 @@ function exemplos() {
 }
 
 /* ---------- Navegação e eventos ---------- */
-const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
+const est = estudio({ $, $$, E, R, N, tempo, iso, dataBR, toast, mostrar: (x) => mostrar(x), ir: (t) => ir(t), baixar });
+const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, modelos: est.vModelos, posts: est.vPosts, estoque: vEstoque, ajustes: vAjustes };
+const ocupado = () => dlg.open || est.aberto(tela) || document.activeElement?.matches('input,select,textarea');
 function mostrar(anima) {
-  const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava);
-  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') pintarAjustes(true);
-  $('#tela').classList.toggle('anima', !!anima); $('nav').style.setProperty('--i', Object.keys(T).indexOf(tela)); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava); est.desmontar(); $('nav').classList.remove('aberto'); $('#b-mais').setAttribute('aria-expanded', false);
+  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') pintarAjustes(true); if (!trava) est.montar(tela);
+  $('#tela').classList.toggle('anima', !!anima); const pos = Object.keys(T).indexOf(tela); $('nav').style.setProperty('--i', pos); $('nav').style.setProperty('--im', Math.min(pos, 4)); $('#b-mais').classList.toggle('dentro', pos > 3); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
 }
 const parado = matchMedia('(prefers-reduced-motion: reduce)');
 function contar(el, de, ate, f = R) { if (parado.matches || !el || de === ate) return; const t0 = performance.now(); (function q(t) { const p = Math.min(1, Math.max(0, (t - t0) / 450)), k = 1 - (1 - p) ** 3; if (!el.isConnected) return; el.textContent = f(p === 1 ? ate : de + (ate - de) * k); if (p < 1) requestAnimationFrame(q); })(t0); }
 const valorDe = (el) => lerNumero(el?.textContent);
-function ir(t) { const k = Object.keys(T); $('#tela').style.setProperty('--dir', k.indexOf(t) < k.indexOf(tela) ? -1 : 1); tela = t; mostrar(true); scrollTo(0, 0); if (t === 'hoje') $$('.kpis dd').slice(0, 2).forEach((d) => contar(d, 0, valorDe(d))); }
-const A = {
+function ir(t) { const k = Object.keys(T); $('#tela').style.setProperty('--dir', k.indexOf(t) < k.indexOf(tela) ? -1 : 1); if (t === 'modelos') est.inicio(); tela = t; mostrar(true); scrollTo(0, 0); if (t === 'hoje') $$('.kpis dd').slice(0, 2).forEach((d) => contar(d, 0, valorDe(d))); }
+const A = { ...est.acoes,
+  mais(b) { b.setAttribute('aria-expanded', $('nav').classList.toggle('aberto')); },
   verSenha(b) { const i = $('#' + b.dataset.alvo), v = i.type === 'password', t = v ? 'Ocultar senha' : 'Mostrar senha'; i.type = v ? 'text' : 'password'; b.setAttribute('aria-pressed', v); b.setAttribute('aria-label', t); b.title = t; b.classList.remove('pisca'); void b.offsetWidth; b.classList.add('pisca'); },
   aba(b) { aba = b.dataset.k; b.parentElement.style.setProperty('--i', ABAS.findIndex(([k]) => k === aba)); $$('[role=tab]').forEach((x) => x.setAttribute('aria-selected', x === b)); $$('.aba').forEach((x) => { x.hidden = x.id !== 'p-' + aba; }); },
   editarTaxa(b) { const c = b.closest('.canal'), v = c.classList.toggle('editando'); b.textContent = v ? 'Pronto' : 'Alterar'; b.setAttribute('aria-expanded', v); if (v) $('.editar input', c).focus(); },
@@ -263,11 +267,11 @@ const A = {
   avancar(b) { const o = achar('pedidos', b.dataset.id), s = ST[ST.indexOf(o.status) + 1]; if (s === 'Imprimindo' && !o.filId && vivos('filamentos').length) { janelaPedido(o); $('#p-status').value = s; $('#j-erro').textContent = 'Escolha o filamento para descontar do estoque.'; return; }
     const antes = { ...o }; salvar('pedidos', { ...o, status: s, entregueEm: s === 'Entregue' ? iso() : null }); mostrar(); $(`.pedido [data-id="${o.id}"]`)?.closest('.pedido').classList.add('subiu'); toast(s === 'Entregue' ? `Entregue. Mais ${R(ficaParaEle(o))} para você.` : `Agora: ${s.toLowerCase()}`, () => salvar('pedidos', antes)); },
   canal(b) { const de = valorDe($('.calc .preco')); canal = +b.dataset.i; saida(); contar($('.calc .preco'), de, valorDe($('.calc .preco'))); $(`[data-a=canal][data-i="${canal}"]`).focus(); },
-  salvarPeca() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; catalogo = null; mostrar(); toast('Peça guardada no catálogo');
+  salvarPeca() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; catalogo = null; mostrar(); toast('Guardado em Modelos');
     if (arq) guardar(x.id, arq).then((r) => { if (r.nuvem) salvar('pecas', { ...achar('pecas', x.id), arq: { ...x.arq, nuvem: true } }); if (!r.aqui && !r.nuvem) toast('A peça foi guardada, mas o arquivo não coube neste aparelho.'); }); },
   async baixarArq(b) { const p = achar('pecas', b.dataset.id); try { const f = await pegar(p.id); if (!f) throw 0; baixar(f, p.arq.nome); } catch { toast('Este arquivo está em outro aparelho ou a internet caiu.'); } },
-  abrirPeca(b) { const p = achar('pecas', b.dataset.id); catalogo = p.id; calc = { nome: p.nome, g: p.g, h: p.h, m: p.m, qtd: p.qtd, manual: p.manual, extras: p.extras, foto: p.foto, arq: p.arq, cobrar: 0, lote: 1, junto: true }; blob = null; ir('preco'); },
-  novaPeca() { catalogo = null; blob = null; calc = { ...calc, nome: '', cobrar: 0, foto: null, arq: null }; mostrar(); $('#c-nome').focus(); },
+  abrirPeca(b) { const p = achar('pecas', b.dataset.id); catalogo = p.id; calc = { nome: p.nome, g: p.g, h: p.h, m: p.m, qtd: p.qtd, manual: p.manual, extras: p.extras, foto: p.foto, cor: p.cor, dim: p.dim, arq: p.arq, cobrar: 0, lote: 1, junto: true }; blob = null; ir('preco'); },
+  novaPeca() { catalogo = null; blob = null; calc = { ...calc, nome: '', cobrar: 0, foto: null, dim: null, arq: null }; mostrar(); $('#c-nome').focus(); },
   pedirCalc() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para criar o pedido.'); } janelaPedido({ nome: calc.nome, ...(calc.cobrar ? { preco: calc.cobrar } : {}) }, { ...calc }); },
   novoFil: () => janelaFil({}), editarFil: (b) => janelaFil(achar('filamentos', b.dataset.id)), comprar: (b) => janelaFil(achar('filamentos', b.dataset.id), true),
   apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) catalogo = null; if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
@@ -275,7 +279,8 @@ const A = {
   baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
   async sair() { if (await sair()) { rascunho = {}; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
 };
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); if (!e.target.closest('nav')) { $('nav').classList.remove('aberto'); $('#b-mais').setAttribute('aria-expanded', false); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('nav').classList.contains('aberto')) { A.mais($('#b-mais')); $('#b-mais').focus(); } });
 document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } if (e.target.closest('#fcfg')) { if (/^[at]-/.test(e.target.id)) rascunho[e.target.id] = e.target.value; pintarAjustes(); } });
 document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
 document.addEventListener('submit', async (e) => {
@@ -286,10 +291,10 @@ document.addEventListener('submit', async (e) => {
 });
 dlg.addEventListener('input', () => { $('#j-erro').textContent = ''; });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-aoMudar((mudou) => { if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
+aoMudar((mudou) => { if (!logado() || (mudou && !ocupado())) mostrar(); });
 addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });
-async function olhar() { if (document.hidden) return; if (await lerMaquina()) { conferir(); if (!dlg.open && !document.activeElement?.matches('input,select')) mostrar(); } }
-async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } }
+async function olhar() { if (document.hidden) return; if (await lerMaquina()) { conferir(); if (!ocupado()) mostrar(); } }
+async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } for (const p of vivos('pecas')) if (p.fotoReal && !p.fotoReal.nuvem) { const f = await local('foto-' + p.id); if (f && await enviar('foto-' + p.id, f)) salvar('pecas', { ...achar('pecas', p.id), fotoReal: { nuvem: true } }); } }
 setInterval(olhar, 10000);
 mostrar(true); sincronizar()?.then(() => { olhar(); subirPendentes(); });
 if ('serviceWorker' in navigator && !window.PREVIA && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
