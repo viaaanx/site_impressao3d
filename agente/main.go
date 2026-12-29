@@ -16,12 +16,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-const versao = 2
+var versao = 3
+
+var versaoTeste string // só nos testes, com -ldflags -X
 const painel = "https://willabprint.vercel.app"
 
 func env(k, padrao string) string {
@@ -46,19 +49,19 @@ type Config struct {
 }
 type Agente struct {
 	sync.Mutex
-	cfg                    Config
-	pasta                  string
-	achadas                Achadas
-	estado                 obj
-	conectado              bool
-	erro                   string // rede, codigo, serie ou conta
-	ultima                 time.Time
-	token                  string
-	vence                  time.Time
-	parar                  chan struct{}
-	ultimoTxt              string
-	ultimoEnvio            time.Time
-	enviando, configurando sync.Mutex
+	cfg                                 Config
+	pasta                               string
+	achadas                             Achadas
+	estado                              obj
+	conectado                           bool
+	erro                                string // rede, codigo, serie ou conta
+	ultima                              time.Time
+	token                               string
+	vence                               time.Time
+	parar                               chan struct{}
+	ultimoTxt                           string
+	ultimoEnvio                         time.Time
+	enviando, configurando, atualizando sync.Mutex
 }
 
 func (a *Agente) gravar() { // com a trava já fechada
@@ -399,6 +402,18 @@ func (a *Agente) servir(w http.ResponseWriter, r *http.Request) {
 		naoIniciarComSistema()
 		dizer(obj{"ok": true})
 		sair()
+	case "POST /atualizar":
+		veio := make(chan error, 1)
+		go func() {
+			_, err := a.atualizar()
+			veio <- err
+		}()
+		select { // se der certo, a versão nova fecha esta antes de terminar
+		case err := <-veio:
+			dizer(obj{"ok": err == nil || err == errOcupado})
+		case <-time.After(40 * time.Second):
+			dizer(obj{"ok": true})
+		}
 	case "POST /encerrar":
 		dizer(obj{"ok": true})
 		sair()
@@ -453,6 +468,9 @@ func avisar(caminho string) (int, bool) { // fala com outro agente já aberto
 }
 
 func main() {
+	if n, err := strconv.Atoi(versaoTeste); err == nil {
+		versao = n
+	}
 	fundo := len(os.Args) > 1 && os.Args[1] == "fundo" // aberto pelo Windows, sem abrir o painel
 	esc, err := net.Listen("tcp", "127.0.0.1:"+porta)
 	if err != nil {
@@ -491,6 +509,8 @@ func main() {
 			a.enviar()
 		}
 	}()
+	esperaAt, _ := time.ParseDuration(env("AGENTE_ESPERA", "1m"))
+	go a.manterAtualizado(esperaAt, 6*time.Hour)
 	if !fundo {
 		abrirPagina(painel + "/#impressora")
 	}

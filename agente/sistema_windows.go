@@ -25,7 +25,7 @@ func iniciarComSistema(pasta string) error {
 	if err != nil {
 		return err
 	}
-	alvo := filepath.Join(pasta, "AgenteImpressora.exe")
+	alvo := filepath.Join(pasta, nomeExe())
 	if !igual(eu, alvo) {
 		o, err := os.Open(eu)
 		if err != nil {

@@ -4,7 +4,7 @@ import { ler3mf } from './ler3mf.js';
 import { guardar, pegar, enviar, local } from './arquivos.js';
 import { objeto, carretel, marca } from './art.js';
 import { apresentar, jaViu } from './tour.js';
-import { VERSAO, noPC, permissao, lerAgente, configurar, remover } from './agente.js';
+import { VERSAO, noPC, permissao, lerAgente, configurar, remover, atualizar } from './agente.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const E = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -142,7 +142,7 @@ let rascunho = {}; // ajustes digitados e ainda não salvos
 let venda = 50, aba = 'custos';
 const ABAS = [['custos', 'Custos'], ['taxas', 'Taxas'], ['impressora', 'Impressora'], ['conta', 'Conta']];
 /* A impressora chega ao painel pelo agente, que roda no PC de casa. */
-let agente = null, perm = '', procurando = false, tentou = false;
+let agente = null, perm = '', procurando = false, tentou = false, atualizando = false;
 const quando = (d) => `${dataBR(iso(new Date(d)))}, às ${hora(new Date(d))}`;
 function vImpressora() {
   if (!temNuvem()) return '<section class="bloco"><h2>Impressora</h2><p>Para ligar a impressora, o painel precisa estar com a conta na nuvem.</p></section>';
@@ -157,7 +157,7 @@ function vImpressora() {
   else if (!agente.configurado) este = cx('Agente encontrado', `<p>${agente.achadas.length ? `Achei ${agente.achadas.length > 1 ? `${agente.achadas.length} impressoras` : `a ${E(nomeImp(agente.achadas[0]))}`} na rede. Falta só o código de acesso dela.` : 'Procurando a impressora na rede. Ela precisa estar ligada e no mesmo Wi-Fi. Se demorar, dá para informar o IP.'}</p>`, '<button type="button" class="b" data-a="ligarImpressora">Conectar impressora</button>');
   else {
     const er = { rede: 'O agente não alcança a impressora. Veja se ela está ligada e no mesmo Wi-Fi.', codigo: 'A impressora recusou o código de acesso. Ele pode ter sido trocado na tela dela.', serie: 'A impressora respondeu, mas não mandou os dados. Confira o número de série.', conta: 'O agente perdeu o acesso à conta, o que acontece quando a senha muda.' }[agente.erro];
-    este = cx('Agente neste computador', `<p>${agente.conectado ? 'Ligado à impressora' : 'Configurado'}, no endereço ${E(agente.ip)}. Ele abre junto com o Windows.</p>${er ? `<p class="ruim">${er}</p>` : ''}${agente.versao < VERSAO ? '<p>Tem uma versão nova do agente. Baixe e abra, a configuração continua.</p>' : ''}`, `${agente.versao < VERSAO ? baixarB : ''}<button type="button" class="b vazado" data-a="ligarImpressora">${agente.erro ? 'Conectar de novo' : 'Trocar impressora ou código'}</button><button type="button" class="link" data-a="removerAgente">Remover deste computador</button>`);
+    este = cx('Agente neste computador', `<p>${agente.conectado ? 'Ligado à impressora' : 'Configurado'}, no endereço ${E(agente.ip)}. Ele abre junto com o Windows.</p>${er ? `<p class="ruim">${er}</p>` : ''}${agente.versao >= VERSAO ? '' : agente.versao < 3 ? '<p>Baixe e abra a versão nova só mais esta vez. A configuração continua, e depois ele se atualiza sozinho.</p>' : `<p>${atualizando ? 'Atualizando o agente. Leva menos de um minuto.' : 'Tem uma versão nova do agente. Ele se atualiza sozinho quando a impressora estiver livre.'}</p>`}`, `${agente.versao >= VERSAO ? '' : agente.versao < 3 ? baixarB : `<button type="button" class="b" data-a="atualizarAgente" ${atualizando ? 'disabled' : ''}>Atualizar agora</button>`}<button type="button" class="b vazado" data-a="ligarImpressora">${agente.erro ? 'Conectar de novo' : 'Trocar impressora ou código'}</button><button type="button" class="link" data-a="removerAgente">Remover deste computador</button>`);
   }
   return `<div class="dois">${situacao}${este}</div>`;
 }
@@ -329,6 +329,11 @@ const A = {
   verSenha(b) { const i = $('#' + b.dataset.alvo), v = i.type === 'password', t = v ? 'Ocultar senha' : 'Mostrar senha'; i.type = v ? 'text' : 'password'; b.setAttribute('aria-pressed', v); b.setAttribute('aria-label', t); b.title = t; b.classList.remove('pisca'); void b.offsetWidth; b.classList.add('pisca'); },
   aba(b) { aba = b.dataset.k; b.parentElement.style.setProperty('--i', ABAS.findIndex(([k]) => k === aba)); $$('[role=tab]').forEach((x) => x.setAttribute('aria-selected', x === b)); $$('.aba').forEach((x) => { x.hidden = x.id !== 'p-' + aba; }); pintarAjustes(); if (aba === 'impressora') { vistaImp = ''; pintarImpressora(); verAgente(); } },
   async procurarAgente() { procurando = true; pintarImpressora(); await verAgente(true); procurando = false; tentou = true; if (agente) toast('Agente encontrado'); pintarImpressora(); },
+  async atualizarAgente() {
+    atualizando = true; pintarImpressora(); let recusou = false; atualizar().then((x) => { recusou = !x.ok; }).catch(() => {}); // a conexão cai quando a versão nova assume
+    for (let i = 0; i < 25 && !recusou; i++) { await new Promise((ok) => setTimeout(ok, 2000)); const n = await lerAgente(); if (n && n.versao >= VERSAO) { agente = n; break; } }
+    atualizando = false; pintarImpressora(); toast(agente?.versao >= VERSAO ? 'Agente atualizado' : 'Não deu para atualizar agora. O agente tenta de novo sozinho.');
+  },
   ligarImpressora: () => janelaImpressora(),
   async removerAgente(b) { if (b.dataset.certeza) { try { await remover(); agente = null; tentou = false; pintarImpressora(); toast('Agente removido deste computador'); } catch { toast('O agente não respondeu. Tente de novo.'); } return; } b.dataset.certeza = 1; b.textContent = 'Confirmar remoção'; setTimeout(() => { if (b.isConnected) { delete b.dataset.certeza; b.textContent = 'Remover deste computador'; } }, 4000); },
   editarTaxa(b) { const c = b.closest('.canal'), v = c.classList.toggle('editando'); b.textContent = v ? 'Pronto' : 'Alterar'; b.setAttribute('aria-expanded', v); if (v) $('.editar input', c).focus(); },

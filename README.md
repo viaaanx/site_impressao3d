@@ -28,9 +28,7 @@ No painel, em Ajustes, Impressora, baixe o agente no computador com Windows que 
 - O código de acesso e a sessão ficam só em `%LOCALAPPDATA%\AgenteImpressora`. O painel fala com ele por `127.0.0.1`.
 - Só aceita pedidos do endereço em `painel`, no `agente/main.go`. Se o endereço do site mudar, atualize e gere de novo.
 
-Para gerar o executável: `cd agente && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../baixar/AgenteImpressora.exe .`
-
-Ao mudar o agente, aumente `versao` no `main.go` e `VERSAO` no `agente.js`: o painel avisa para baixar de novo.
+Para lançar uma versão nova: aumente `versao` no `agente/main.go` e `VERSAO` no `agente.js`, rode `agente/gerar.sh` (precisa do Go) e publique. Os agentes instalados conferem `baixar/agente.json` um minuto depois de abrir e a cada 6 horas, validam o arquivo pelo SHA-256 e se trocam quando a impressora está livre. Se a versão nova não abrir, a anterior volta.
 
 Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da impressora e o espaço dos arquivos.
 
