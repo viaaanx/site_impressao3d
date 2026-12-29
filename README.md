@@ -44,6 +44,7 @@ Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da i
 - `estudio.js`: telas Modelos e Posts
 - `malha.js` e `visor.js`: leitura e visualização 3D de `.3mf` e `.stl`
 - `posts.js`: arte e legenda do Instagram
+- `reel.js`: transforma o timelapse da impressora em Reel (usa `mp4.js`, a biblioteca mp4-muxer)
 
 - `calc.js`: contas de custo, preço, taxas e estoque
 - `store.js`: dados locais e sincronização

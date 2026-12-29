@@ -294,7 +294,7 @@ dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 aoMudar((mudou) => { if (!logado() || (mudou && !ocupado())) mostrar(); });
 addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });
 async function olhar() { if (document.hidden) return; if (await lerMaquina()) { conferir(); if (!ocupado()) mostrar(); } }
-async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } for (const p of vivos('pecas')) if (p.fotoReal && !p.fotoReal.nuvem) { const f = await local('foto-' + p.id); if (f && await enviar('foto-' + p.id, f)) salvar('pecas', { ...achar('pecas', p.id), fotoReal: { nuvem: true } }); } }
+async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } for (const p of vivos('pecas')) for (const f of p.fotos || []) if (!f.nuvem) { const b = await local('foto-' + f.k); if (b && await enviar('foto-' + f.k, b)) { const n = achar('pecas', p.id); salvar('pecas', { ...n, fotos: (n.fotos || []).map((x) => (x.k === f.k ? { ...x, nuvem: true } : x)) }); } } }
 setInterval(olhar, 10000);
 mostrar(true); sincronizar()?.then(() => { olhar(); subirPendentes(); });
 if ('serviceWorker' in navigator && !window.PREVIA && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
