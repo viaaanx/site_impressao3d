@@ -1,4 +1,4 @@
-# Willab 3D
+# Willab Print
 
 Preço, pedidos e filamento do negócio de impressão 3D. HTML, CSS e JavaScript puros, sem build.
 

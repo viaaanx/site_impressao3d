@@ -224,7 +224,7 @@ const A = {
   novoFil: () => janelaFil({}), editarFil: (b) => janelaFil(achar('filamentos', b.dataset.id)), comprar: (b) => janelaFil(achar('filamentos', b.dataset.id), true),
   apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) catalogo = null; if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
   todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
-  baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willab3d-copia-${iso()}.json`); },
+  baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
   async sair() { if (await sair()) ir('hoje'); else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
