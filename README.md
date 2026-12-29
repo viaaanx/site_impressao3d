@@ -48,3 +48,7 @@ Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da i
 - `app.js`: telas
 
 `npm run dev` abre localmente e `npm test` confere as contas.
+
+## Esqueci a senha
+
+Está pronto, mas escondido. Para ligar: configure o SMTP e o URL Configuration em Authentication, no Supabase, e acrescente `recuperar: true` em `config.js`.
