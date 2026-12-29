@@ -44,3 +44,40 @@ func TestAnuncio(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+func TestRoloTirado(t *testing.T) {
+	a := obj{}
+	passo := func(s string) []Vaga {
+		var b obj
+		if err := json.Unmarshal([]byte(s), &b); err != nil {
+			t.Fatal(err)
+		}
+		juntar(a, b)
+		limparVazias(a)
+		return resumir(a).Ams
+	}
+	v := passo(`{"ams":{"tray_exist_bits":"3","ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","tray_color":"00AE42FF","remain":100},{"id":"1","tray_type":"PLA","tray_color":"F2541BFF"},{"id":"2"},{"id":"3"}]}]}}`)
+	if !v[0].Tem || v[0].Cor != "#00AE42" || !v[1].Tem || v[2].Tem {
+		t.Fatalf("início %+v", v)
+	}
+	if v = passo(`{"ams":{"ams":[{"id":"0","tray":[{"id":"0"}]}],"tray_exist_bits":"2"}}`); v[0].Tem || v[0].Tipo != "" || v[0].Cor != "" || v[1].Tipo != "PLA" {
+		t.Fatalf("tirou %+v", v)
+	}
+	if v = passo(`{"ams":{"tray_exist_bits":"0"}}`); v[1].Tem || v[1].Tipo != "" {
+		t.Fatalf("só os bits %+v", v)
+	}
+	if v = passo(`{"ams":{"tray_exist_bits":"2"}}`); !v[1].Tem || v[1].Tipo != "" || v[1].Cor != "" { // outro rolo, sem etiqueta
+		t.Fatalf("sem etiqueta %+v", v)
+	}
+	if v = passo(`{"ams":{"ams":[{"id":"0","tray":[{"id":"1","tray_type":"PLA","tray_color":"FFFFFFFF"}]}]}}`); v[1].Tipo != "PLA" || v[1].Cor != "#FFFFFF" {
+		t.Fatalf("definido à mão %+v", v)
+	}
+	b := obj{} // sem os bits, vale a mensagem só com o número
+	json.Unmarshal([]byte(`{"ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","tray_color":"00AE42FF"}]}]}}`), &b)
+	var c obj
+	json.Unmarshal([]byte(`{"ams":{"ams":[{"id":"0","tray":[{"id":"0"}]}]}}`), &c)
+	juntar(b, c)
+	if r := resumir(b).Ams[0]; r.Tem || r.Tipo != "" {
+		t.Fatalf("%+v", r)
+	}
+}

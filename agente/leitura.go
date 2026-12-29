@@ -26,6 +26,9 @@ func juntar(a, b obj) {
 					achou := false
 					for _, at := range l {
 						if ao, ok := at.(obj); ok && texto(ao["id"]) == texto(no["id"]) {
+							if k == "tray" && len(no) == 1 { // só o número da vaga: o rolo foi tirado
+								clear(ao)
+							}
 							juntar(ao, no)
 							achou = true
 							break
@@ -54,6 +57,36 @@ func juntar(a, b obj) {
 	}
 }
 
+// presente diz se há rolo na vaga. A impressora informa em tray_exist_bits, um bit por vaga.
+// O segundo valor é falso quando ela não informou.
+func presente(ams, unidade, vaga obj) (bool, bool) {
+	bits, err := strconv.ParseUint(texto(ams["tray_exist_bits"]), 16, 64)
+	u, v := num(unidade["id"], -1), num(vaga["id"], -1)
+	if err != nil || u < 0 || u > 3 || v < 0 || v > 3 {
+		return false, false
+	}
+	return bits>>uint(u*4+v)&1 == 1, true
+}
+
+// limparVazias esquece o rolo que saiu, para ele não reaparecer quando outro entrar sem etiqueta.
+func limparVazias(p obj) {
+	ams, _ := p["ams"].(obj)
+	unidades, _ := ams["ams"].([]any)
+	for _, x := range unidades {
+		u, _ := x.(obj)
+		vagas, _ := u["tray"].([]any)
+		for _, y := range vagas {
+			if v, ok := y.(obj); ok {
+				if tem, sabe := presente(ams, u, v); sabe && !tem {
+					id := v["id"]
+					clear(v)
+					v["id"] = id
+				}
+			}
+		}
+	}
+}
+
 func texto(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -76,6 +109,7 @@ func num(v any, padrao float64) float64 {
 
 type Vaga struct {
 	Vaga   int     `json:"vaga"`
+	Tem    bool    `json:"tem"`
 	Tipo   string  `json:"tipo"`
 	Cor    string  `json:"cor"`
 	Resta  float64 `json:"resta"`
@@ -119,6 +153,16 @@ func resumir(p obj) Resumo {
 			continue
 		}
 		x := Vaga{Vaga: int(num(t["id"], 0)) + 1, Tipo: texto(t["tray_type"]), Resta: -1, Usando: texto(ams["tray_now"]) != "" && texto(ams["tray_now"]) == texto(t["id"])}
+		if tem, sabe := presente(ams, u, t); sabe {
+			x.Tem = tem
+		} else {
+			x.Tem = x.Tipo != ""
+		}
+		if !x.Tem {
+			x.Tipo = ""
+			r.Ams = append(r.Ams, x)
+			continue
+		}
 		if c := texto(t["tray_color"]); hex8.MatchString(c) && !strings.HasSuffix(c, "00") {
 			x.Cor = "#" + c[:6]
 		}

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const versao = 1
+const versao = 2
 const painel = "https://willabprint.vercel.app"
 
 func env(k, padrao string) string {
@@ -124,6 +124,7 @@ func (a *Agente) receber(p obj) {
 	a.Lock()
 	defer a.Unlock()
 	juntar(a.estado, p)
+	limparVazias(a.estado)
 	a.ultima = time.Now()
 	if texto(a.estado["gcode_state"]) == "" {
 		return
@@ -476,6 +477,13 @@ func main() {
 	a.Lock()
 	if a.pronto() {
 		a.ligar()
+		if !fundo { // versão nova aberta à mão: troca também a cópia que abre com o Windows
+			go func() {
+				for i := 0; i < 5 && iniciarComSistema(a.pasta) != nil; i++ {
+					time.Sleep(2 * time.Second)
+				}
+			}()
+		}
 	}
 	a.Unlock()
 	go func() {

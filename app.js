@@ -31,6 +31,7 @@ function prazo(o) {
   if (d < 0) return ['ruim', d === -1 ? 'Venceu ontem' : `Atrasado há ${-d} dias`];
   return d === 0 ? ['logo', 'Para hoje'] : d === 1 ? ['logo', 'Para amanhã'] : ['', `Para ${dataBR(o.prazo)}`];
 }
+const rolo = (t) => (t.tipo ? E(t.tipo) : t.tem ? 'Não identificado' : 'Vazio'), semTipo = (l) => (l.some((t) => t.tem && !t.tipo) ? '<p class="nota">Rolo sem etiqueta da Bambu não é reconhecido sozinho. Informe o tipo e a cor na tela da impressora ou no Bambu Studio.</p>' : '');
 const deve = (o) => aReceber(o, db.cfg);
 function linhaPedido(o) {
   const i = ST.indexOf(o.status), [cl, tx] = prazo(o), fil = achar('filamentos', o.filId), cor = fil?.cor || '#5E8A84';
@@ -132,7 +133,7 @@ function vEstoque() {
   const ped = vivos('pedidos'), f = vivos('filamentos');
   return `<div class="cab"><div><h1>Filamentos</h1><p>Cada pedido que começa a imprimir desconta do carretel.</p></div><button class="b" data-a="novoFil">Novo filamento</button></div>
   ${f.length ? `<ul class="estante">${f.map((x) => { const r = resta(x, ped, maq()), b = r < db.cfg.aviso; return `<li><button data-a="editarFil" data-id="${x.id}">${carretel(E(x.cor), r / Math.max(1000, x.ultimo || 1000))}<b>${E(x.nome)}</b><span class="${b ? 'ruim' : ''}">${N(Math.max(0, r))} g${b ? ', comprar' : ''}</span></button><button class="b menor vazado" data-a="comprar" data-id="${x.id}">Comprei mais</button></li>`; }).join('')}</ul>` : '<section class="bloco"><p>Cadastre o primeiro rolo para o site avisar quando estiver acabando.</p></section>'}
-  ${maquina.estado?.ams?.length ? `<section class="bloco"><h2>Encaixados na impressora</h2><ul class="ams">${maquina.estado.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}${t.usando ? ', em uso' : ''}</b><br>${t.tipo ? E(t.tipo) : 'Vazio'}${t.resta >= 0 ? `, cerca de ${N(t.resta)}%` : ''}</span></li>`).join('')}</ul></section>` : ''}`;
+  ${maquina.estado?.ams?.length ? `<section class="bloco"><h2>Encaixados na impressora</h2><ul class="ams">${maquina.estado.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}${t.usando ? ', em uso' : ''}</b><br>${rolo(t)}${t.resta >= 0 ? `, cerca de ${N(t.resta)}%` : ''}</span></li>`).join('')}</ul>${semTipo(maquina.estado.ams)}</section>` : ''}`;
 }
 /* ---------- Ajustes ---------- */
 const olho = (alvo) => `<button type="button" class="olho" data-a="verSenha" data-alvo="${alvo}" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="M4 20 20 4"/></svg></button>`;
@@ -147,7 +148,7 @@ function vImpressora() {
   if (!temNuvem()) return '<section class="bloco"><h2>Impressora</h2><p>Para ligar a impressora, o painel precisa estar com a conta na nuvem.</p></section>';
   const e = maquina.estado, viva = e && Date.now() - new Date(maquina.visto) < 3 * 6e4, sit = { imprimindo: `Imprimindo ${E(e?.nome || '')}, ${N(e?.pct)}%`, pausada: 'Impressão pausada', preparando: 'Preparando a impressão' };
   const situacao = `<section class="bloco"><div class="topo"><h2>Situação</h2><span class="sinal ${viva ? 'on' : e ? 'off' : ''}">${viva ? 'Conectada' : e ? 'Sem sinal' : 'Não configurada'}</span></div><p>${viva ? `${sit[e.situacao] || 'Livre para o próximo pedido'}.` : e ? `Última leitura em ${quando(maquina.visto)}. Confira se a impressora e o computador de casa estão ligados.` : 'Quando estiver ligada, o painel mostra a impressão ao vivo, avisa o que ficou pronto e desconta o filamento usado.'}</p>
-    ${viva && e.ams?.some((t) => t.tipo) ? `<ul class="ams">${e.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}</b><br>${E(t.tipo || 'Vazio')}</span></li>`).join('')}</ul>` : ''}</section>`;
+    ${viva && e.ams?.some((t) => t.tipo || t.tem) ? `<ul class="ams">${e.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}</b><br>${rolo(t)}</span></li>`).join('')}</ul>${semTipo(e.ams)}` : ''}</section>`;
   const cx = (t, corpo, b = '') => `<section class="bloco"><h2>${t}</h2>${corpo}${b ? `<div class="acoes">${b}</div>` : ''}</section>`, baixarB = '<a class="b" href="/baixar/AgenteImpressora.exe" download>Baixar o agente</a>';
   let este;
   if (!noPC()) este = cx('Ligar a impressora', '<p>Abra esta tela no computador com Windows que fica em casa, na mesma rede da impressora. A configuração é feita nele, uma vez só.</p>');
