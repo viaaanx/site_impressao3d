@@ -183,3 +183,6 @@ body:has(#barra:not([hidden])) #toast{bottom:calc(var(--nav) + env(safe-area-ins
 @media(min-width:860px){body:has(#barra:not([hidden])) #toast{bottom:104px}}
 #tela{overflow-x:clip;overflow-clip-margin:4px}
 @media(prefers-reduced-motion:reduce){*::before,*::after{animation:none!important;transition:none!important}}
+
+.conta-taxa{font-size:.9rem;color:var(--suave);display:grid;gap:3px}.conta-taxa>div{display:flex;justify-content:space-between;gap:10px}.conta-taxa b{font-weight:500;color:var(--tinta);white-space:nowrap;font-variant-numeric:tabular-nums}.conta-taxa .soma{border-top:1px solid var(--borda);margin-top:4px;padding-top:6px;color:var(--tinta);font-weight:500}.conta-taxa .soma b{font-weight:600}
+.titulos{display:flex;justify-content:space-between;align-items:end;font-size:.8rem;color:var(--suave);padding-bottom:4px}.teditar{display:none;grid-template-columns:78px 92px;gap:6px}.editando .tver{display:none}.editando .teditar{display:grid}.pe a{color:inherit;white-space:nowrap}
