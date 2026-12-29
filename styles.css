@@ -182,3 +182,4 @@ nav [aria-current]{box-shadow:none!important}nav button{transition:color .2s}nav
 body:has(#barra:not([hidden])) #toast{bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 128px)}
 @media(min-width:860px){body:has(#barra:not([hidden])) #toast{bottom:104px}}
 #tela{overflow-x:clip;overflow-clip-margin:4px}
+@media(prefers-reduced-motion:reduce){*::before,*::after{animation:none!important;transition:none!important}}
