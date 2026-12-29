@@ -25,3 +25,13 @@ export function carretel(cor, fr) {
   for (let q = r0 + 3; q < r - 1; q += 3.6) v += `<circle r="${q.toFixed(1)}" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1"/>`;
   return `<svg viewBox="-54 -54 108 108" aria-hidden="true"><circle r="52" fill="#143231" opacity=".13"/><circle r="52" fill="none" stroke="#143231" stroke-width="2.5"/>${f > 0 ? `<circle r="${r.toFixed(1)}" fill="${cor}" stroke="#143231" stroke-opacity=".35"/>${v}` : ''}<circle r="${r0}" fill="#143231"/><circle r="8" fill="#F5F9F7"/></svg>`;
 }
+// O W da marca, em camadas.
+export function marca(cor = '#F2541B') {
+  let s = ''; const T = 26, L = 124, n = 11;
+  for (let i = 0; i < n; i++) {
+    const t = (i + .5) / n, y = (n - 1 - i) * 9, d = .25 * (1 - t), m = [];
+    for (const x of [d, .5 - d, .5 + d, 1 - d].map((v) => v * L).sort((a, b) => a - b)) { const u = m.at(-1); if (u && x <= u[1] + 1) u[1] = Math.max(u[1], x + T); else m.push([x, x + T]); }
+    for (const [a, b] of m) s += `<rect x="${a.toFixed(1)}" y="${y}" width="${(b - a).toFixed(1)}" height="8" rx="4" fill="${cor}"/>`;
+  }
+  return `<svg class="marca-w" viewBox="0 0 150 99" aria-hidden="true">${s}</svg>`;
+}
