@@ -27,7 +27,7 @@ export function limparExemplos() { for (const k of COLECOES) db[k] = db[k].filte
 
 async function api(caminho, op = {}) {
   const r = await fetch(nuvem.url + caminho, { ...op, headers: { apikey: nuvem.chave, 'Content-Type': 'application/json', ...(sessao && !op.semToken ? { Authorization: `Bearer ${sessao.access_token}` } : {}), ...op.headers } });
-  if (!r.ok) throw Object.assign(new Error('nuvem'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error('nuvem'), { status: r.status, codigo: (await r.json().catch(() => null))?.error_code });
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 function guardarSessao(s) { sessao = s && { access_token: s.access_token, refresh_token: s.refresh_token, vence: Date.now() + (s.expires_in - 60) * 1000, uid: s.user.id }; gravar(SESSAO, sessao); }
@@ -53,6 +53,13 @@ export async function lerMaquina() {
 export async function entrar(email, password) {
   guardarSessao(await api('/auth/v1/token?grant_type=password', { method: 'POST', semToken: true, body: JSON.stringify({ email, password }) }));
   await sincronizar();
+}
+// Manda o link de nova senha. A nuvem responde igual quando o e-mail não existe, para não revelar quem tem conta.
+export const pedirSenha = (email) => api(`/auth/v1/recover?redirect_to=${encodeURIComponent(location.origin + '/')}`, { method: 'POST', semToken: true, body: JSON.stringify({ email }) });
+// r é a sessão que veio no link do e-mail. Só vira a sessão do painel depois que a senha nova foi aceita.
+export async function criarSenha(r, password) {
+  const user = await api('/auth/v1/user', { method: 'PUT', semToken: true, headers: { Authorization: `Bearer ${r.access_token}` }, body: JSON.stringify({ password }) });
+  guardarSessao({ ...r, user }); await sincronizar();
 }
 export async function trocarSenha(atual, password) { // confere a senha atual entrando de novo com ela
   await renovar(); const email = (await api('/auth/v1/user')).email;

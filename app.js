@@ -1,8 +1,9 @@
 import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, pedidoDaImpressao, aReceber } from './calc.js';
-import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina, trocarSenha, sessaoDoAgente } from './store.js';
+import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina, trocarSenha, sessaoDoAgente, pedirSenha, criarSenha } from './store.js';
 import { ler3mf } from './ler3mf.js';
 import { guardar, pegar, enviar, local } from './arquivos.js';
 import { objeto, carretel, marca } from './art.js';
+import { apresentar, jaViu } from './tour.js';
 import { VERSAO, noPC, permissao, lerAgente, configurar, remover } from './agente.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -180,7 +181,7 @@ function vAjustes() {
   ${painel('custos', `<div class="tres">${cartao('Materiais', [['kg', 'Filamento, por kg', 'R$', 'Um rolo de 1 kg'], ['kwh', 'Energia, por kWh', 'R$', 'Total da conta de luz dividido pelos kWh'], ['emb', 'Embalagem', 'R$', 'Por pacote enviado'], ['aviso', 'Avisar filamento em', 'g', 'Mostra "comprar" abaixo disso']])}${cartao('Impressora', [['impressora', 'Preço', 'R$', 'O que foi pago, com frete'], ['vida', 'Vida útil', 'h', 'Horas de uso até trocar'], ['watts', 'Consumo', 'W', 'Média durante a impressão'], ['falha', 'Reserva para falhas', '%', 'Cobre peças que saem ruins']])}${cartao('Seu ganho', [['hora', 'Hora de trabalho', 'R$', 'Só o trabalho manual'], ['margem', 'Lucro', '%', 'Sobre o preço de venda'], ['meta', 'Meta por mês', 'R$', 'Quanto você quer que sobre'], ['fixo', 'Custos fixos por mês', 'R$', 'MEI, anúncios, internet']])}</div>`)}
   ${painel('taxas', `<section class="bloco simula"><div><h2>Simule uma venda</h2><p>Veja quanto cada lugar desconta. O cálculo de preço já soma isso sozinho.</p></div><label class="cx"><em class="antes">R$</em><input id="v-preco" aria-label="Valor da venda" inputmode="decimal" autocomplete="off" value="${campoN(venda)}"></label></section><div class="tres">${c.canais.map(canalV).join('')}</div>`)}
   ${painel('impressora', '')}
-  ${painel('conta', `<div class="dois">${temNuvem() ? `<section class="bloco"><h2>Acesso</h2><p>${nuvem.estado === 'falhou' ? 'Sem conexão agora. As mudanças estão guardadas neste aparelho e sobem depois.' : 'Seus dados ficam iguais em todos os aparelhos onde você entrar.'}</p><div class="acoes"><button type="button" class="b vazado" data-a="senha">Trocar senha</button><button type="button" class="b vazado" data-a="sair">Sair da conta</button></div></section>` : ''}<section class="bloco"><h2>Cópia de segurança</h2><p>${temNuvem() ? 'Um arquivo com tudo, para guardar onde quiser.' : 'Os dados ficam só neste navegador. Baixe uma cópia de vez em quando.'}</p><div class="acoes"><button type="button" class="b vazado" data-a="baixar">Baixar cópia</button><label class="b vazado">Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json" hidden></label></div></section></div>`)}
+  ${painel('conta', `<div class="dois">${temNuvem() ? `<section class="bloco"><h2>Acesso</h2><p>${nuvem.estado === 'falhou' ? 'Sem conexão agora. As mudanças estão guardadas neste aparelho e sobem depois.' : 'Seus dados ficam iguais em todos os aparelhos onde você entrar.'}</p><div class="acoes"><button type="button" class="b vazado" data-a="senha">Trocar senha</button><button type="button" class="b vazado" data-a="sair">Sair da conta</button></div></section>` : ''}<section class="bloco"><h2>Apresentação</h2><p>Um passeio de um minuto pelo painel.</p><div class="acoes"><button type="button" class="b vazado" data-a="tour">Rever apresentação</button></div></section><section class="bloco"><h2>Cópia de segurança</h2><p>${temNuvem() ? 'Um arquivo com tudo, para guardar onde quiser.' : 'Os dados ficam só neste navegador. Baixe uma cópia de vez em quando.'}</p><div class="acoes"><button type="button" class="b vazado" data-a="baixar">Baixar cópia</button><label class="b vazado">Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json" hidden></label></div></section></div>`)}
   <div class="salvar" id="barra" hidden><p>Você tem mudanças não salvas.</p><div class="acoes"><button type="button" class="b vazado" data-a="descartar">Descartar</button><button class="b">Salvar ajustes</button></div></div></form>`;
 }
 function lerAjustes() {
@@ -200,7 +201,33 @@ function pintarAjustes(abrir) {
   });
   const novo = Object.keys(rascunho).length > 0; $('#barra').hidden = !novo && (db.cfg.feito || ['impressora', 'conta'].includes(aba)); $('#barra p').textContent = novo ? 'Você tem mudanças não salvas.' : 'Confira os valores e salve para começar.'; $('[data-a=descartar]').hidden = !novo;
 }
-function vEntrar() { return `<div class="porta"><section class="lado">${marca()}<p class="nomao">Wil<b>lab</b> Print</p><p>Painel de preços, pedidos e produção.</p></section><form id="fentrar" class="form"><h1>Entrar</h1><p>Use o e-mail e a senha que você recebeu.</p><label class="campo largo"><span>E-mail</span><span class="cx"><input type="email" id="e-mail" autocomplete="username" required></span></label>${campoSenha('e-senha', 'Senha', 'current-password')}<p class="ruim largo" id="e-erro" role="alert"></p><button class="b largo">Entrar</button></form></div>`; }
+// O que a porta mostra: entrar, esqueci, enviado ou nova (chegou pelo link do e-mail).
+const porta = { modo: 'entrar', email: '', erro: '', link: null };
+const trancado = () => temNuvem() && (!logado() || porta.modo === 'nova');
+function vEntrar() {
+  const mail = `<label class="campo largo"><span>E-mail</span><span class="cx"><input type="email" id="e-mail" autocomplete="username" value="${E(porta.email)}" required></span></label>`, erro = `<p class="ruim largo" id="e-erro" role="alert">${porta.erro}</p>`, volta = '<button type="button" class="link" data-a="porta" data-m="entrar">Voltar para o login</button>';
+  const corpo = {
+    entrar: () => `<h1>Entrar</h1><p>Use o e-mail e a senha que você recebeu.</p>${mail}${campoSenha('e-senha', 'Senha', 'current-password')}${erro}<button class="b largo">Entrar</button><button type="button" class="link" data-a="porta" data-m="esqueci">Esqueci a senha</button>`,
+    esqueci: () => `<h1>Esqueci a senha</h1><p class="fica">Informe o e-mail da sua conta. Você recebe um link para criar outra senha.</p>${mail}${erro}<button class="b largo">Enviar link</button>${volta}`,
+    enviado: () => `<h1 tabindex="-1">Confira seu e-mail</h1><p class="fica">Se <b>${E(porta.email)}</b> tiver acesso ao painel, o link chega em alguns minutos. Olhe também no spam.</p>${volta}`,
+    nova: () => `<h1>Crie uma nova senha</h1><p class="fica">Depois de salvar, você já entra no painel.</p><input type="email" autocomplete="username" value="${E(porta.email)}" hidden>${campoSenha('e-nova', 'Nova senha', 'new-password', 'Use pelo menos 8 caracteres.')}${campoSenha('e-rep', 'Repita a nova senha', 'new-password')}${erro}<button class="b largo">Salvar e entrar</button>`,
+  }[porta.modo];
+  return `<div class="porta"><section class="lado">${marca()}<p class="nomao">Wil<b>lab</b> Print</p><p>Painel de preços, pedidos e produção.</p></section><form id="fentrar" class="form">${corpo()}</form></div>`;
+}
+const SEM_REDE = 'Não foi possível conectar. Verifique a internet e tente de novo.';
+async function enviarPorta(f) {
+  const b = $('.b', f), rot = b.textContent, erro = (t) => { b.disabled = false; b.textContent = rot; $('#e-erro').textContent = t; }; $('#e-erro').textContent = ''; porta.erro = '';
+  const espera = (t) => { b.disabled = true; b.textContent = t; }, dentro = async () => { porta.modo = 'entrar'; porta.email = ''; await lerMaquina(); conferir(); ir(tela); talvezApresentar(); };
+  if (porta.modo === 'entrar') { espera('Entrando'); try { await entrar($('#e-mail').value, $('#e-senha').value); await dentro(); } catch (x) { erro(x.status === 400 ? 'E-mail ou senha não conferem.' : x.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : SEM_REDE); } }
+  else if (porta.modo === 'esqueci') { porta.email = $('#e-mail').value.trim(); espera('Enviando'); try { await pedirSenha(porta.email); porta.modo = 'enviado'; mostrar(); $('#fentrar h1').focus(); } catch (x) { erro(x.status === 429 ? 'Já enviamos há pouco. Espere alguns minutos antes de pedir outro.' : x.codigo === 'email_address_not_authorized' ? 'O envio de e-mails do painel ainda não foi configurado.' : x.status ? 'Não deu para enviar o e-mail agora. Tente mais tarde.' : SEM_REDE); } }
+  else if (porta.modo === 'nova') {
+    const n = $('#e-nova').value; if (n.length < 8) return erro('A nova senha precisa ter pelo menos 8 caracteres.'); if (n !== $('#e-rep').value) return erro('As duas senhas não estão iguais.');
+    espera('Salvando'); try { await criarSenha(porta.link, n); porta.link = null; await dentro(); toast('Senha trocada'); }
+    catch (x) { if (x.status === 401 || x.status === 403) { Object.assign(porta, { modo: 'esqueci', link: null, erro: 'Esse link já venceu. Peça outro.' }); mostrar(); } else erro(x.codigo === 'same_password' ? 'Essa já é a senha atual. Escolha outra.' : x.status === 422 ? 'Essa senha é fácil de adivinhar. Escolha outra.' : SEM_REDE); }
+  }
+}
+const mostrarTour = () => apresentar({ feito: db.cfg.feito, custosJa: () => { aba = 'custos'; ir('ajustes'); } });
+function talvezApresentar() { if (temNuvem() && !trancado() && tela === 'hoje' && !dlg.open && !jaViu()) mostrarTour(); }
 
 /* ---------- Janelas ---------- */
 const dlg = $('#janela'); $('.nome').insertAdjacentHTML('afterbegin', marca());
@@ -289,7 +316,7 @@ function exemplos() {
 /* ---------- Navegação e eventos ---------- */
 const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
 function mostrar(anima) {
-  const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava); $('meta[name=theme-color]').content = trava ? '#143231' : '#E9EEEC';
+  const trava = trancado(); document.body.classList.toggle('fora', trava); $('meta[name=theme-color]').content = trava ? '#143231' : '#E9EEEC';
   $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') { pintarAjustes(true); vistaImp = ''; pintarImpressora(); verAgente(); }
   $('#tela').classList.toggle('anima', !!anima); $('nav').style.setProperty('--i', Object.keys(T).indexOf(tela)); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
 }
@@ -328,6 +355,7 @@ const A = {
   pedirCalc() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para criar o pedido.'); } janelaPedido({ nome: calc.nome, ...(calc.cobrar ? { preco: calc.cobrar } : {}) }, { ...calc }); },
   novoFil: () => janelaFil({}), editarFil: (b) => janelaFil(achar('filamentos', b.dataset.id)), comprar: (b) => janelaFil(achar('filamentos', b.dataset.id), true),
   apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) catalogo = null; if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
+  porta(b) { porta.email = $('#e-mail')?.value || porta.email; porta.modo = b.dataset.m; porta.erro = ''; mostrar(); $('#fentrar input:not([hidden])')?.focus(); }, tour: mostrarTour,
   todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
   baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
   async sair() { if (await sair()) { rascunho = {}; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
@@ -338,16 +366,21 @@ document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') 
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const id = e.target.id;
   if (id === 'fcfg') { const c = lerAjustes(); if (c.canais.some((x) => x.faixas.some((f) => f.pct + c.margem >= 95))) return toast('O lucro somado à comissão precisa ficar abaixo de 95%.'); c.feito = true; rascunho = {}; salvar('cfg', c); mostrar(); toast('Ajustes salvos'); }
-  else if (id === 'fentrar') { const b = $('.b', e.target); b.disabled = true; b.textContent = 'Entrando'; try { await entrar($('#e-mail').value, $('#e-senha').value); await lerMaquina(); conferir(); ir(tela); } catch (x) { b.disabled = false; $('.b', e.target).textContent = 'Entrar'; $('#e-erro').textContent = x.status === 400 ? 'E-mail ou senha não conferem.' : 'Não foi possível conectar. Verifique a internet e tente de novo.'; } }
+  else if (id === 'fentrar') await enviarPorta(e.target);
   else if (dlg.contains(e.target)) { const erro = await salvarJanela(); if (erro) $('#j-erro').textContent = erro; else { dlg.close(); mostrar(); } }
 });
 dlg.addEventListener('input', () => { $('#j-erro').textContent = ''; });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-aoMudar((mudou) => { if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
+aoMudar((mudou) => { if (porta.modo === 'nova') return; if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
 addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });
-async function olhar() { if (document.hidden) return; if (await lerMaquina()) { conferir(); if (tela === 'ajustes') return dlg.open || pintarImpressora(); if (!dlg.open && !document.activeElement?.matches('input,select')) mostrar(); } }
+async function olhar() { if (document.hidden || trancado()) return; if (await lerMaquina()) { conferir(); if (tela === 'ajustes') return dlg.open || pintarImpressora(); if (!dlg.open && !document.activeElement?.matches('input,select')) mostrar(); } }
 async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } }
 setInterval(olhar, 10000); setInterval(() => { if (!document.hidden) verAgente(); }, 4000);
 if (location.hash === '#impressora') { tela = 'ajustes'; aba = 'impressora'; history.replaceState(null, '', '/'); }
-mostrar(true); sincronizar()?.then(() => { olhar(); subirPendentes(); });
+if (/access_token=|error_code=/.test(location.hash)) { // voltou pelo link do e-mail
+  const q = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', '/');
+  if (q.get('type') === 'recovery' && q.get('access_token')) Object.assign(porta, { modo: 'nova', link: { access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: +q.get('expires_in') || 3600 } });
+  else if (q.get('error_code')) Object.assign(porta, { modo: 'esqueci', erro: 'Esse link já foi usado ou venceu. Peça outro.' });
+}
+mostrar(true); talvezApresentar(); sincronizar()?.then(() => { olhar(); subirPendentes(); });
 if ('serviceWorker' in navigator && !window.PREVIA && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});

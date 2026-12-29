@@ -38,6 +38,7 @@ Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da i
 
 - `ler3mf.js`: lê peso, tempo e foto do arquivo fatiado
 - `arquivos.js`: guarda os `.3mf`
+- `tour.js`: apresentação do primeiro acesso
 - `agente.js`: conversa com o agente da impressora
 - `agente/`: código do agente, em Go
 
