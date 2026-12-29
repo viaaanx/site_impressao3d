@@ -15,6 +15,7 @@ create table if not exists public.impressoes (
 do $$ declare t text; begin
   foreach t in array array['dados', 'impressora', 'impressoes'] loop
     execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update on public.%I to authenticated', t);
     execute format('drop policy if exists "so o dono" on public.%I', t);
     execute format('create policy "so o dono" on public.%I for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id)', t);
