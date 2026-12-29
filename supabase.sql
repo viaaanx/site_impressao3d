@@ -1,0 +1,28 @@
+-- Rode no SQL Editor do Supabase. Pode rodar de novo sem perder dados.
+create table if not exists public.dados (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  doc jsonb not null
+);
+create table if not exists public.impressora (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  estado jsonb, visto timestamptz not null default now()
+);
+create table if not exists public.impressoes (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  id text not null, nome text, inicio timestamptz not null, fim timestamptz, situacao text, pct int,
+  primary key (user_id, id)
+);
+do $$ declare t text; begin
+  foreach t in array array['dados', 'impressora', 'impressoes'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('grant select, insert, update on public.%I to authenticated', t);
+    execute format('drop policy if exists "so o dono" on public.%I', t);
+    execute format('create policy "so o dono" on public.%I for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id)', t);
+  end loop;
+end $$;
+-- Arquivos .3mf: cada conta só acessa a própria pasta.
+insert into storage.buckets (id, name, public) values ('modelos', 'modelos', false) on conflict (id) do nothing;
+drop policy if exists "modelos do dono" on storage.objects;
+create policy "modelos do dono" on storage.objects for all to authenticated
+  using (bucket_id = 'modelos' and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'modelos' and (storage.foldername(name))[1] = (select auth.uid())::text);

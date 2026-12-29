@@ -1,0 +1,1 @@
+{"name":"camada","private":true,"type":"module","scripts":{"dev":"npx serve .","test":"node --test test/"}}

@@ -1,0 +1,246 @@
+import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, pedidoDaImpressao } from './calc.js';
+import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina } from './store.js';
+import { ler3mf } from './ler3mf.js';
+import { guardar, pegar, enviar, local } from './arquivos.js';
+import { objeto, carretel } from './art.js';
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const E = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const R = (v) => BRL.format(Math.abs(v) < .005 ? 0 : v).replace(/\s/g, '\u00a0');
+const N = (v, d = 0) => n0(v).toLocaleString('pt-BR', { maximumFractionDigits: d });
+const campoN = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
+const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const mais = (dias) => { const d = new Date(); d.setDate(d.getDate() + dias); return iso(d); };
+const dataBR = (s) => s.split('-').reverse().slice(0, 2).join('/');
+const tempo = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+const COR = { taxa: '#143231', lucro: '#17A268' }, ST = ['Na fila', 'Imprimindo', 'Pronto', 'Entregue'];
+const ACAO = { 'Na fila': 'Começar a imprimir', Imprimindo: 'Terminou', Pronto: 'Entreguei' };
+let tela = 'hoje', canal = 0, todos = false, catalogo = null;
+let calc = { nome: '', g: 80, h: 4, m: 0, qtd: 1, manual: 10, extras: 0, cobrar: 0, lote: 1, junto: true };
+let blob = null; // arquivo .3mf aberto e ainda não guardado
+const maq = () => ({ vinculos: vivos('vinculos'), lista: maquina.lista, estado: maquina.estado });
+const hora = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+/* ---------- Hoje ---------- */
+function prazo(o) {
+  if (!o.prazo) return ['', 'Sem prazo'];
+  const d = Math.round((new Date(o.prazo + 'T12:00') - new Date(iso() + 'T12:00')) / 864e5);
+  if (d < 0) return ['ruim', d === -1 ? 'Venceu ontem' : `Atrasado há ${-d} dias`];
+  return d === 0 ? ['logo', 'Para hoje'] : d === 1 ? ['logo', 'Para amanhã'] : ['', `Para ${dataBR(o.prazo)}`];
+}
+function linhaPedido(o) {
+  const i = ST.indexOf(o.status), [cl, tx] = prazo(o), fil = achar('filamentos', o.filId), cor = fil?.cor || '#5E8A84';
+  return `<li class="pedido"><button class="abrir" data-a="editarPedido" data-id="${o.id}">
+    <span class="pilha" aria-hidden="true" style="--c:${E(cor)}">${ST.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).reverse().join('')}</span>
+    <span class="quem"><b>${o.qtd > 1 ? `${o.qtd}x ` : ''}${E(o.nome)}</b><span>${E(o.cliente || 'Sem nome')}, ${E(o.canal)}</span>${o.status === 'Entregue' ? `<span>Entregue em ${dataBR(o.entregueEm || o.data)}</span>` : `<span class="${cl}">${tx}, ${tempo(o.horas * o.qtd)} de impressão</span>`}${o.status === 'Imprimindo' && feitas(o, maq()) && o.qtd > 1 ? `<span>${feitas(o, maq())} de ${o.qtd} peças prontas</span>` : ''}</span>
+    <span class="valor">${R(o.preco * o.qtd)}</span></button>
+    ${ACAO[o.status] ? `<div class="acoes"><button class="b menor" data-a="avancar" data-id="${o.id}">${ACAO[o.status]}</button>${o.status === 'Pronto' && o.fone ? `<a class="b menor vazado" target="_blank" rel="noopener" href="${zap(o)}">Avisar no WhatsApp</a>` : ''}</div>` : ''}</li>`;
+}
+const zap = (o) => { const f = o.fone.replace(/\D/g, ''); return `https://wa.me/${f.length > 11 ? f : '55' + f}?text=${encodeURIComponent(`Oi${o.cliente ? `, ${o.cliente.split(' ')[0]}` : ''}! Sua peça (${o.nome}) ficou pronta. Posso levar aí?`)}`; };
+/* ---------- Impressora ---------- */
+const abertosParaLigar = () => vivos('pedidos').filter((o) => ['Na fila', 'Imprimindo'].includes(o.status));
+function escolha(id) {
+  const v = vivos('vinculos').find((x) => x.id === id), l = abertosParaLigar(), at = v && achar('pedidos', v.pedidoId);
+  if (at && !l.includes(at)) l.unshift(at);
+  return `<label class="campo"><span>Esta impressão é de qual pedido?</span><span class="cx"><select data-liga="${E(id)}">${opc([['', 'Escolher'], ...l.map((o) => [o.id, `${o.qtd > 1 ? `${o.qtd}x ` : ''}${o.nome}${o.cliente ? `, ${o.cliente}` : ''}`]), ['teste', 'Teste ou uso próprio']], v?.pedidoId || '')}</select></span></label>`;
+}
+function ligar(id, pedidoId) {
+  const v = achar('vinculos', id);
+  if (!pedidoId) { if (v) salvar('vinculos', { ...v, del: true }); return; }
+  const o = achar('pedidos', pedidoId), falta = o ? Math.max(1, o.qtd - feitas(o, maq())) : 1;
+  salvar('vinculos', { id, pedidoId, pecas: Math.min(o?.porMesa || 1, falta), del: false });
+  if (o?.status === 'Na fila') salvar('pedidos', { ...o, status: 'Imprimindo' });
+}
+function conferir() {
+  const e = maquina.estado, jaVi = (id) => db.vinculos.some((v) => v.id === id);
+  for (const i of [...(e?.id ? [e] : []), ...maquina.lista.filter((x) => Date.now() - new Date(x.inicio) < 2 * 864e5)]) if (!jaVi(i.id)) { const o = pedidoDaImpressao(i.nome, abertosParaLigar(), vivos('pecas')); if (o) ligar(i.id, o.id); }
+  for (const o of vivos('pedidos')) if (o.status === 'Imprimindo' && feitas(o, maq()) >= o.qtd) { salvar('pedidos', { ...o, status: 'Pronto' }); toast(`${o.nome} ficou pronto`); }
+}
+function vMaquina() {
+  const e = maquina.estado, soltas = maquina.lista.filter((i) => i.situacao === 'terminou' && Date.now() - new Date(i.fim) < 7 * 864e5 && !db.vinculos.some((v) => v.id === i.id && !v.del)).slice(0, 3);
+  const sol = soltas.length ? `<section class="bloco"><h2>Impressões sem pedido</h2>${soltas.map((i) => `<div class="solta"><p><b>${E(i.nome)}</b><br>Terminou em ${dataBR(iso(new Date(i.fim)))}, às ${hora(new Date(i.fim))}</p>${escolha(i.id)}</div>`).join('')}</section>` : '';
+  if (!e) return sol;
+  const mudo = Date.now() - new Date(maquina.visto) > 3 * 6e4, rod = ['imprimindo', 'pausada', 'preparando'].includes(e.situacao), ult = maquina.lista[0];
+  if (mudo) return `<p class="faixa">Sem sinal da impressora desde ${dataBR(iso(new Date(maquina.visto)))}, às ${hora(new Date(maquina.visto))}. Confira se o computador de casa está ligado.</p>${sol}`;
+  if (!rod) return `<section class="bloco"><h2>Impressora livre</h2><p>${ult?.situacao === 'parou' && Date.now() - new Date(ult.fim) < 864e5 ? `A última impressão, ${E(ult.nome)}, parou em ${N(ult.pct)}%. Confira a mesa antes de repetir.` : 'Dá para começar o próximo pedido da fila.'}</p></section>${sol}`;
+  const v = vivos('vinculos').find((x) => x.id === e.id), o = v && achar('pedidos', v.pedidoId), cor = achar('filamentos', o?.filId)?.cor || e.cor || '#2F6FDE', k = Math.max(1, Math.round((e.pct / 100) * 28));
+  return `<section class="bloco agora"><div class="peca">${objeto('vaso', Array(k).fill(cor), 28, { rotulo: `${N(e.pct)}% impresso` })}</div><div class="info"><h2>${{ imprimindo: 'Imprimindo agora', pausada: 'Impressão pausada', preparando: 'Preparando a impressão' }[e.situacao]}</h2><p class="preco">${N(e.pct)}%</p><p><b>${E(e.nome || 'Sem nome')}</b></p>
+    <p>${e.minutos > 0 ? `Termina às ${hora(new Date(Date.now() + e.minutos * 6e4))}, faltam ${tempo(e.minutos / 60)}` : ''}${e.camadas ? `${e.minutos > 0 ? '. ' : ''}Camada ${N(e.camada)} de ${N(e.camadas)}` : ''}</p>${e.situacao === 'pausada' || e.erro ? '<p class="ruim">A impressora pediu atenção. Veja a mensagem na tela dela.</p>' : ''}${escolha(e.id)}</div></section>${sol}`;
+}
+function vHoje() {
+  const c = db.cfg, ped = vivos('pedidos'), m = mes(ped, iso().slice(0, 7), c), n = 24, fr = c.meta > 0 ? Math.max(0, Math.min(1, m.fica / c.meta)) : 0;
+  let k = Math.floor(fr * n); if (fr > 0 && !k) k = 1;
+  const cores = camadas(m.lista.filter((o) => ficaParaEle(o) > 0).map((o) => ({ valor: ficaParaEle(o), cor: achar('filamentos', o.filId)?.cor || '#5E8A84' })), Math.max(k, 1)).slice(0, k);
+  const nomeMes = new Date().toLocaleDateString('pt-BR', { month: 'long' }), abertos = ped.filter((o) => ACAO[o.status]);
+  const ord = [...abertos].sort((a, b) => ({ Pronto: 0, Imprimindo: 1, 'Na fila': 2 }[a.status] - { Pronto: 0, Imprimindo: 1, 'Na fila': 2 }[b.status]) || (a.prazo || '9').localeCompare(b.prazo || '9'));
+  const poucos = vivos('filamentos').filter((f) => resta(f, ped, maq()) < c.aviso), falta = c.meta - m.fica;
+  return `<section class="mesa meta">${objeto('capacete', cores, n, { rotulo: `Capacete impresso até ${Math.round(fr * 100)}% da meta` })}
+    <div class="dito"><h1>${m.fica < 0 ? 'Este mês está no prejuízo' : fr >= 1 ? 'Meta batida. Capacete pronto.' : `${R(m.fica)} em ${nomeMes}`}</h1>
+    <p>${fr >= 1 ? `${R(m.fica)} em ${nomeMes}, com meta de ${R(c.meta)}.` : `Faltam ${R(falta)} para o capacete ficar pronto. Cada entrega imprime mais camadas, na cor do filamento usado.`}</p></div></section>
+    ${ped.some((o) => o.ex) || vivos('pecas').some((o) => o.ex) ? `<p class="faixa">Você está vendo dados de exemplo. <button class="link" data-a="limparEx">Apagar exemplos</button></p>` : ''}
+    ${!c.feito ? `<section class="bloco"><h2>Comece pela impressora</h2><p>Com o preço da impressora e do filamento, o site calcula quanto cobrar por cada peça.</p><div class="acoes"><button class="b" data-a="ir" data-t="ajustes">Informar os custos</button>${window.PREVIA && !ped.length && !vivos('pecas').length ? '<button class="b vazado" data-a="exemplos">Ver com exemplos</button>' : ''}</div></section>` : ''}
+    ${vMaquina()}
+    <section class="bloco"><div class="topo"><h2>O que fazer agora</h2><button class="b menor" data-a="novoPedido">Novo pedido</button></div>
+    ${ord.length ? `<ul class="lista">${ord.slice(0, 5).map(linhaPedido).join('')}</ul>${ord.length > 5 ? `<button class="link" data-a="ir" data-t="pedidos">Ver os ${ord.length} pedidos abertos</button>` : ''}` : '<p>Nenhum pedido aberto. Quando alguém encomendar, registre aqui e acompanhe até a entrega.</p>'}</section>
+    ${poucos.length ? `<section class="bloco"><h2>Comprar filamento</h2><ul class="lista simples">${poucos.map((f) => `<li><button class="abrir" data-a="ir" data-t="estoque"><i class="bola" style="background:${E(f.cor)}"></i><span class="quem"><b>${E(f.nome)}</b></span><span class="valor">${N(Math.max(0, resta(f, ped, maq())))} g</span></button></li>`).join('')}</ul></section>` : ''}`;
+}
+
+/* ---------- Preço ---------- */
+const inp = (id, r, v, un = '', extra = '', dica = '') => `<label class="campo"><span>${r}</span><span class="cx"><input id="${id}" inputmode="decimal" autocomplete="off" value="${campoN(v)}" ${extra}>${un ? `<em${un === 'R$' ? ' class="antes"' : ''}>${un}</em>` : ''}</span>${dica ? `<small>${dica}</small>` : ''}</label>`;
+function vPreco() {
+  return `<div class="duas"><section class="mesa calc" id="saida"></section>
+  <section class="bloco form" id="fcalc"><h1>Quanto cobrar</h1><div class="arq largo">${calc.foto ? `<img src="${E(calc.foto)}" alt="">` : ''}<div><label class="b vazado menor">${calc.arq ? 'Trocar arquivo' : 'Abrir arquivo do Bambu Studio'}<input type="file" id="c-arq" accept=".3mf" hidden></label><p class="nota">${calc.arq ? E(calc.arq.nome) : 'Preenche peso, tempo e foto sozinho. Ou digite abaixo.'}</p></div></div>
+    ${inp('c-lote', 'Quantas o cliente quer', calc.lote)}<label class="marca" id="l-junto"><input type="checkbox" id="c-junto" ${calc.junto ? 'checked' : ''}><span>Vai tudo em um pacote só</span></label>
+    <label class="campo largo"><span>Nome da peça</span><span class="cx"><input id="c-nome" value="${E(calc.nome)}" placeholder="Ex.: suporte de celular" maxlength="60"></span></label>
+    ${inp('c-g', 'Peso da impressão', calc.g, 'g')}<div class="campo"><span>Tempo de impressão</span><div class="par"><span class="cx"><input id="c-h" aria-label="Horas" inputmode="numeric" value="${campoN(calc.h)}"><em>h</em></span><span class="cx"><input id="c-m" aria-label="Minutos" inputmode="numeric" value="${campoN(calc.m)}"><em>min</em></span></div></div>
+    ${inp('c-qtd', 'Peças por impressão', calc.qtd)}${inp('c-manual', 'Trabalho manual por peça', calc.manual, 'min')}
+    ${inp('c-extras', 'Extras por peça', calc.extras || '', 'R$', 'placeholder="argola, ímã"')}${inp('c-cobrar', 'Testar preço por peça', calc.cobrar || '', 'R$', 'placeholder="opcional"')}
+    <div class="acoes largo"><button class="b" data-a="pedirCalc">Criar pedido</button><button class="b vazado" data-a="salvarPeca">${catalogo ? 'Salvar alterações' : 'Guardar no catálogo'}</button>${catalogo ? '<button class="link" data-a="novaPeca">Calcular outra peça</button>' : ''}</div></section></div>
+  <section class="bloco"><h2>Catálogo</h2>${vivos('pecas').length ? `<ul class="lista simples cat">${vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)).map((p) => `<li><button class="abrir" data-a="abrirPeca" data-id="${p.id}">${p.foto ? `<img src="${E(p.foto)}" alt="">` : ''}<span class="quem"><b>${E(p.nome)}</b><span>${N(p.g / Math.max(1, p.qtd), 1)} g e ${tempo((p.h + p.m / 60) / Math.max(1, p.qtd))} por peça</span></span><span class="valor">${R(preco(custo(p, db.cfg).total, db.cfg.canais[0], db.cfg.margem) || 0)}<small>${E(db.cfg.canais[0].nome.toLowerCase())}</small></span></button>${p.arq ? `<button class="x" data-a="baixarArq" data-id="${p.id}" aria-label="Baixar o arquivo de ${E(p.nome)}">Arquivo</button>` : ''}<button class="x" data-a="apagar" data-k="pecas" data-id="${p.id}" aria-label="Apagar ${E(p.nome)}">Apagar</button></li>`).join('')}</ul>` : '<p>Guarde as peças que ele vende sempre. O preço se atualiza sozinho quando o custo do filamento mudar.</p>'}</section>`;
+}
+function saida(primeira) {
+  const alvo = $('#saida'); if (!alvo) return;
+  const c = db.cfg, k = c.canais[canal], n = Math.max(1, Math.round(calc.lote)), cu = custo(calc, c, n, calc.junto), sug = preco(cu.total, k, c.margem), p = calc.cobrar || sug;
+  $('#l-junto').hidden = n < 2;
+  if (!p) { alvo.innerHTML = '<p>A taxa e a margem somadas passam de 100%. Reduza a margem nos ajustes.</p>'; return; }
+  const tx = taxa(p, k), lu = p - tx - cu.total, partes = [...PARTES.map(([id, nome, cor]) => ({ nome, cor, valor: cu[id] })), { nome: `Taxa ${k.nome}`, cor: COR.taxa, valor: tx }, { nome: 'Lucro', cor: COR.lucro, valor: lu }];
+  alvo.innerHTML = `<div class="canais" role="group" aria-label="Onde vai vender">${c.canais.map((x, i) => `<button data-a="canal" data-i="${i}" aria-pressed="${i === canal}">${E(x.nome)}</button>`).join('')}</div>
+    <div class="peca ${primeira ? 'anima' : ''}">${objeto('vaso', camadas(partes, 28), 28, { rotulo: 'Peça dividida em camadas, uma cor para cada custo' })}</div>
+    <div class="dito" aria-live="polite"><p>${calc.cobrar ? 'Cobrando' : 'Cobre'}${n > 1 ? ` por ${N(n)} peças` : ''}</p><p class="preco${p * n >= 100 ? ' longo' : ''}">${R(p * n)}</p>${n > 1 ? `<p class="cada">${R(p)} cada</p>` : ''}<p class="${lu < -.004 ? 'ruim' : ''}">${lu < -.004 ? `Prejuízo de ${R(-lu * n)}` : `Ficam ${R((lu + cu.maoObra) * n)} para ele`}</p><p class="nota">${calc.cobrar ? `Sugerido: ${R(sug)}${n > 1 ? ' cada' : ''}. ` : ''}Abaixo de ${R(preco(cu.total, k, 0, false))}${n > 1 ? ' cada' : ''} dá prejuízo.</p>${n > 1 ? `<p class="nota">${N(Math.ceil(n / Math.max(1, calc.qtd)))} ${Math.ceil(n / Math.max(1, calc.qtd)) > 1 ? 'impressões' : 'impressão'}, cerca de ${tempo(cu.horas * n)} e ${N(cu.gramas * n)} g de filamento.</p>` : ''}</div>
+    <ul class="legenda">${partes.filter((x) => x.valor > .004).reverse().map((x) => `<li><i style="background:${x.cor}"></i>${E(x.nome)}<b>${R(x.valor * n)}</b></li>`).join('')}</ul>`;
+}
+function lerCalc() { for (const k of ['g', 'h', 'm', 'qtd', 'manual', 'extras', 'cobrar', 'lote']) calc[k] = Math.max(0, lerNumero($(`#c-${k}`).value)); calc.nome = $('#c-nome').value.trim(); calc.junto = $('#c-junto').checked; }
+
+/* ---------- Pedidos ---------- */
+function vPedidos() {
+  const p = vivos('pedidos').sort((a, b) => (a.prazo || '9').localeCompare(b.prazo || '9')), g = (s) => p.filter((o) => o.status === s);
+  const ent = g('Entregue').sort((a, b) => (b.entregueEm || '').localeCompare(a.entregueEm || '')), horas = [...g('Na fila'), ...g('Imprimindo')].reduce((s, o) => s + o.horas * o.qtd, 0);
+  const sec = (t, l) => (l.length ? `<section class="bloco"><h2>${t}</h2><ul class="lista">${l.map(linhaPedido).join('')}</ul></section>` : '');
+  return `<div class="cab"><div><h1>Pedidos</h1><p>${horas ? `${tempo(horas)} de impressão pela frente` : 'Nada na fila de impressão'}</p></div><button class="b" data-a="novoPedido">Novo pedido</button></div>
+    ${p.length ? sec('Prontos para entregar', g('Pronto')) + sec('Imprimindo', g('Imprimindo')) + sec('Na fila', g('Na fila')) + sec('Entregues', todos ? ent : ent.slice(0, 5)) + (ent.length > 5 && !todos ? '<button class="link" data-a="todos">Ver todos os entregues</button>' : '') : '<section class="bloco"><p>Nenhum pedido ainda. O primeiro pode ser até um teste com alguém da família.</p></section>'}`;
+}
+/* ---------- Estoque ---------- */
+function vEstoque() {
+  const ped = vivos('pedidos'), f = vivos('filamentos');
+  return `<div class="cab"><div><h1>Filamentos</h1><p>Cada pedido que começa a imprimir desconta do carretel.</p></div><button class="b" data-a="novoFil">Novo filamento</button></div>
+  ${f.length ? `<ul class="estante">${f.map((x) => { const r = resta(x, ped, maq()), b = r < db.cfg.aviso; return `<li><button data-a="editarFil" data-id="${x.id}">${carretel(E(x.cor), r / Math.max(1000, x.ultimo || 1000))}<b>${E(x.nome)}</b><span class="${b ? 'ruim' : ''}">${N(Math.max(0, r))} g${b ? ', comprar' : ''}</span></button><button class="b menor vazado" data-a="comprar" data-id="${x.id}">Comprei mais</button></li>`; }).join('')}</ul>` : '<section class="bloco"><p>Cadastre o primeiro rolo para o site avisar quando estiver acabando.</p></section>'}
+  ${maquina.estado?.ams?.length ? `<section class="bloco"><h2>Encaixados na impressora</h2><ul class="ams">${maquina.estado.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}${t.usando ? ', em uso' : ''}</b><br>${t.tipo ? E(t.tipo) : 'Vazio'}${t.resta >= 0 ? `, cerca de ${N(t.resta)}%` : ''}</span></li>`).join('')}</ul></section>` : ''}`;
+}
+/* ---------- Ajustes ---------- */
+function vAjustes() {
+  const c = db.cfg, cam = [['impressora', 'Preço da impressora', 'R$', 'O que foi pago, com frete.'], ['kg', 'Filamento, por kg', 'R$', 'Preço de um rolo de 1 kg.'], ['kwh', 'Energia, por kWh', 'R$', 'Na conta de luz: valor dividido pelos kWh.'], ['hora', 'Hora de trabalho', 'R$', 'Só o trabalho manual, não a máquina.'], ['emb', 'Embalagem', 'R$', 'Por pacote enviado.'], ['meta', 'Meta por mês', 'R$', 'Quanto precisa sobrar para ele.']];
+  const cam2 = [['margem', 'Lucro sobre o preço', '%', 'Além da mão de obra.'], ['fixo', 'Custos fixos por mês', 'R$', 'MEI, anúncios, internet.'], ['falha', 'Reserva para falhas', '%', 'Cobre peças que saem ruins.'], ['vida', 'Vida útil', 'h', 'Horas até trocar a impressora.'], ['watts', 'Consumo', 'W', 'Média durante a impressão.'], ['aviso', 'Avisar filamento em', 'g', 'Quando mostrar "comprar".']];
+  const cp = ([k, r, u, d]) => inp('a-' + k, r, c[k], u, '', d);
+  return `<div class="cab"><h1>Ajustes</h1></div><form class="bloco form" id="fcfg"><h2>Preencha com os seus valores</h2><p>${c.feito ? 'Mudanças valem para os próximos pedidos. Os antigos guardam o custo da época.' : 'Os valores abaixo são estimativas. Troque pelos reais e salve.'}</p>${cam.map(cp).join('')}
+  <h2>Pode deixar assim no começo</h2>${cam2.map(cp).join('')}
+  <h2>Taxas de venda</h2><p>A Shopee segue a tabela de 01/10/2026. O Mercado Livre é aproximado, porque varia com peso e medidas. Confira no simulador deles.</p>
+  ${c.canais.map((x, i) => `<fieldset class="largo taxas"><legend>${E(x.nome)}</legend>${x.faixas.map((f, j) => `<div><span>${x.faixas.length === 1 ? 'Qualquer preço' : f.ate == null ? 'Acima disso' : `Até ${R(f.ate)}`}</span><span class="cx"><input id="t-${i}-${j}-pct" aria-label="Comissão" inputmode="decimal" value="${campoN(f.pct)}"><em>%</em></span><span class="cx"><input id="t-${i}-${j}-fixo" aria-label="Taxa fixa" inputmode="decimal" value="${campoN(f.fixo)}"><em class="antes">R$</em></span></div>`).join('')}</fieldset>`).join('')}
+  <div class="acoes largo"><button class="b">Salvar ajustes</button></div></form>
+  <section class="bloco"><h2>Seus dados</h2><p>${temNuvem() ? (nuvem.estado === 'falhou' ? 'Sem conexão com a nuvem. As mudanças estão guardadas neste aparelho e sobem depois.' : 'Os dados sincronizam entre os aparelhos com esta conta.') : 'Os dados ficam só neste aparelho e navegador. Baixe uma cópia de vez em quando.'}</p><div class="acoes"><button class="b vazado" data-a="baixar">Baixar cópia</button><label class="b vazado">Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json" hidden></label>${temNuvem() ? '<button class="b vazado" data-a="sair">Sair da conta</button>' : ''}</div></section>`;
+}
+function vEntrar() { return `<section class="mesa meta">${objeto('capacete', [], 24, { rotulo: 'Capacete ainda não impresso' })}<form id="fentrar" class="dito form"><h1>Entrar</h1><label class="campo largo"><span>E-mail</span><span class="cx"><input type="email" id="e-mail" autocomplete="username" required></span></label><label class="campo largo"><span>Senha</span><span class="cx"><input type="password" id="e-senha" autocomplete="current-password" required></span></label><p class="ruim largo" id="e-erro" role="alert"></p><button class="b">Entrar</button></form></section>`; }
+
+/* ---------- Janelas ---------- */
+const dlg = $('#janela');
+function janela(titulo, corpo, botao, extra = '') { dlg.innerHTML = `<form method="dialog" class="form"><div class="cab"><h2>${titulo}</h2><button type="button" class="link" data-a="fechar">Fechar</button></div>${corpo}<p class="ruim largo" id="j-erro" role="alert"></p><div class="acoes largo"><button class="b">${botao}</button>${extra}</div></form>`; dlg.showModal(); }
+let salvarJanela = () => {};
+const opc = (l, s) => l.map(([v, t]) => `<option value="${E(v)}" ${v === s ? 'selected' : ''}>${E(t)}</option>`).join('');
+function janelaPedido(o, avulsa) {
+  const pecas = vivos('pecas'), fil = vivos('filamentos'), novo = !o.id;
+  if (novo && !avulsa && !pecas.length) { calc.cobrar = 0; ir('preco'); return toast('Calcule o preço da peça primeiro e depois toque em Criar pedido.'); }
+  const lista = [...(avulsa || (!novo && !achar('pecas', o.pecaId)) ? [['', o.nome || avulsa.nome]] : []), ...pecas.map((p) => [p.id, p.nome])];
+  janela(novo ? 'Novo pedido' : 'Pedido', `<label class="campo largo"><span>Peça</span><span class="cx"><select id="p-peca" ${novo ? '' : 'disabled'}>${opc(lista, o.pecaId ?? lista[0][0])}</select></span></label>
+    <label class="campo"><span>Cliente</span><span class="cx"><input id="p-cliente" value="${E(o.cliente)}" maxlength="60"></span></label><label class="campo"><span>WhatsApp</span><span class="cx"><input id="p-fone" type="tel" value="${E(o.fone)}" placeholder="47 99999-0000"></span></label>
+    <label class="campo"><span>Onde vendeu</span><span class="cx"><select id="p-canal">${opc(db.cfg.canais.map((c) => [c.nome, c.nome]), o.canal || db.cfg.canais[canal].nome)}</select></span></label>${inp('p-qtd', 'Quantidade', o.qtd || (avulsa ? avulsa.lote : 1))}
+    ${inp('p-preco', 'Preço por peça', o.preco ?? '', 'R$')}<label class="campo"><span>Prazo</span><span class="cx"><input id="p-prazo" type="date" value="${o.prazo ?? mais(5)}"></span></label>
+    <label class="campo ${novo ? 'largo' : ''}"><span>Filamento</span><span class="cx"><select id="p-fil">${opc([['', 'Escolher depois'], ...fil.map((f) => [f.id, f.nome])], o.filId || '')}</select></span></label>
+    ${novo ? '' : `<label class="campo"><span>Etapa</span><span class="cx"><select id="p-status">${opc([...ST, 'Cancelado'].map((s) => [s, s]), o.status)}</select></span></label>`}<p class="largo nota" id="p-conta"></p>`, novo ? 'Criar pedido' : 'Salvar pedido', novo ? '' : `<button type="button" class="link" data-a="apagar" data-k="pedidos" data-id="${o.id}">Apagar pedido</button>`);
+  const qt = () => Math.max(1, Math.round(lerNumero($('#p-qtd').value)));
+  const cus = () => { if (!novo) return o.junto && o.emb ? { ...o, custo: o.custo - o.emb / o.qtd + o.emb / qt() } : o; const p = achar('pecas', $('#p-peca').value) || avulsa, junto = p.junto !== false, c = custo(p, db.cfg, qt(), junto), porMesa = Math.max(1, n0(p.qtd)); return { custo: c.total, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, nome: p.nome || 'Peça sem nome', emb: db.cfg.emb, junto, porMesa, gPeca: n0(p.g) / porMesa }; };
+  const can = () => db.cfg.canais.find((c) => c.nome === $('#p-canal').value);
+  let mexeu = o.preco != null;
+  const conta = () => { const c = cus(), p = lerNumero($('#p-preco').value), q = Math.max(1, Math.round(lerNumero($('#p-qtd').value))), x = { ...c, preco: p, qtd: q, taxa: taxa(p, can()) }; const f = ficaParaEle(x); $('#p-conta').textContent = lucro(x) < -.004 ? `Prejuízo de ${R(-lucro(x))} nesse preço.` : `Total ${R(p * q)}. Ficam ${R(f)} para ele.`; };
+  const sugere = () => { if (!mexeu) $('#p-preco').value = campoN((preco(cus().custo, can(), db.cfg.margem) ?? 0).toFixed(2)); conta(); };
+  dlg.oninput = (e) => { if (e.target.id === 'p-preco') mexeu = true; e.target.matches('#p-peca,#p-canal,#p-qtd') ? sugere() : conta(); };
+  sugere();
+  salvarJanela = () => {
+    const c = cus(), p = lerNumero($('#p-preco').value), q = Math.round(lerNumero($('#p-qtd').value)), status = $('#p-status')?.value || 'Na fila';
+    if (p <= 0) return 'Informe o preço por peça.'; if (q < 1) return 'A quantidade precisa ser 1 ou mais.';
+    if (status !== 'Na fila' && status !== 'Cancelado' && !$('#p-fil').value && fil.length) return 'Escolha o filamento para descontar do estoque.';
+    salvar('pedidos', { ...o, nome: c.nome, custo: c.custo, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, emb: c.emb, junto: c.junto, porMesa: c.porMesa, gPeca: c.gPeca, pecaId: novo ? $('#p-peca').value : o.pecaId, data: o.data || iso(), cliente: $('#p-cliente').value.trim(), fone: $('#p-fone').value.trim(), canal: $('#p-canal').value, qtd: q, preco: p, taxa: taxa(p, can()), prazo: $('#p-prazo').value, filId: $('#p-fil').value, status, entregueEm: status === 'Entregue' ? o.entregueEm || iso() : null });
+    if (novo) tela = 'pedidos'; toast(novo ? 'Pedido criado' : 'Pedido salvo');
+  };
+}
+function janelaFil(f, compra) {
+  dlg.oninput = null;
+  if (compra) { janela(`Comprei mais ${E(f.nome)}`, inp('f-g', 'Peso comprado', 1000, 'g') + inp('f-pago', 'Valor pago', '', 'R$'), 'Somar ao estoque'); }
+  else janela(f.id ? 'Filamento' : 'Novo filamento', `<label class="campo largo"><span>Tipo e cor</span><span class="cx"><input id="f-nome" value="${E(f.nome)}" placeholder="Ex.: PLA azul" maxlength="40" required></span></label><label class="campo"><span>Cor</span><span class="cx"><input id="f-cor" type="color" value="${E(f.cor || '#2F6FDE')}"></span></label>${inp('f-g', 'Total comprado', f.g ?? 1000, 'g')}${inp('f-pago', 'Total pago', f.pago ?? '', 'R$')}${inp('f-testes', 'Gasto em testes', f.testes || '', 'g')}`, 'Salvar filamento', f.id ? `<button type="button" class="link" data-a="apagar" data-k="filamentos" data-id="${f.id}">Apagar filamento</button>` : '');
+  salvarJanela = () => {
+    const g = lerNumero($('#f-g').value), pago = lerNumero($('#f-pago').value); if (g <= 0) return 'Informe o peso em gramas.';
+    if (compra) salvar('filamentos', { ...f, g: f.g + g, pago: n0(f.pago) + pago, ultimo: Math.max(g, resta(f, vivos('pedidos'), maq()) + g) });
+    else { const nome = $('#f-nome').value.trim(); if (!nome) return 'Dê um nome ao filamento.'; salvar('filamentos', { ...f, nome, cor: $('#f-cor').value, g, pago, testes: lerNumero($('#f-testes').value), ultimo: f.ultimo || g }); }
+    toast(compra ? 'Estoque atualizado' : 'Filamento salvo');
+  };
+}
+let tt; function toast(t, desfazer) { const x = $('#toast'); x.innerHTML = `<span>${E(t)}</span>${desfazer ? '<button>Desfazer</button>' : ''}`; if (desfazer) $('button', x).onclick = () => { desfazer(); x.className = ''; mostrar(); }; x.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { x.className = ''; }, desfazer ? 7000 : 3200); }
+
+function baixar(b, nome) { const u = URL.createObjectURL(b); Object.assign(document.createElement('a'), { href: u, download: nome }).click(); setTimeout(() => URL.revokeObjectURL(u), 1e4); }
+async function abrirArquivo(f) {
+  lerCalc(); let d; try { d = await ler3mf(await f.arrayBuffer()); } catch { return toast('Não consegui ler. Escolha um arquivo .3mf do Bambu Studio.'); }
+  if (!d) return toast('Este arquivo ainda não foi fatiado. No Bambu Studio, fatie e exporte o arquivo fatiado.');
+  let foto = null; if (d.png) try { const i = await createImageBitmap(new Blob([d.png], { type: 'image/png' })), c = Object.assign(document.createElement('canvas'), { width: 160, height: 160 }), e = 160 / Math.max(i.width, i.height); c.getContext('2d').drawImage(i, (160 - i.width * e) / 2, (160 - i.height * e) / 2, i.width * e, i.height * e); foto = c.toDataURL('image/webp', .8); } catch {}
+  const min = Math.round(d.segundos / 60); blob = f;
+  calc = { ...calc, nome: calc.nome || f.name.replace(/(\.gcode)?\.3mf$/i, '').replace(/[_-]+/g, ' '), g: Math.round(d.gramas * 10) / 10, h: Math.floor(min / 60), m: min % 60, qtd: d.objetos, foto, arq: { nome: f.name } };
+  mostrar(); toast(d.mesas > 1 ? `O arquivo tem ${d.mesas} mesas. Usei a primeira.` : `Preenchido. Confira se saem ${d.objetos} ${d.objetos > 1 ? 'peças' : 'peça'} por impressão.`);
+}
+function exemplos() {
+  const f0 = Date.now();
+  const p = [['Suporte de celular', 80, 4, 0, 1, 10, 0], ['Placa Pix com QR code', 60, 2, 30, 1, 10, 0], ['Chaveiro personalizado', 60, 3, 0, 6, 5, .5]].map(([nome, g, h, m, qtd, manual, extras]) => salvar('pecas', { nome, g, h, m, qtd, manual, extras, ex: true }));
+  const f = [['PLA azul', '#2F6FDE', 1000], ['PLA laranja', '#F2541B', 1000], ['PLA branco', '#F2F2EC', 1000]].map(([nome, cor, g]) => salvar('filamentos', { nome, cor, g, pago: 100, testes: nome === 'PLA branco' ? 860 : 60, ultimo: 1000, ex: true }));
+  [[0, 0, 'Marina', 2, 'Direto', 45, 'Entregue', 0], [2, 1, 'Escola do bairro', 30, 'Direto', 12, 'Entregue', 0], [1, 0, 'Padaria', 2, 'Direto', 50, 'Entregue', 0], [1, 1, 'Barbearia', 1, 'Direto', 45, 'Pronto', 1], [0, 0, 'Lucas', 1, 'Shopee', 49.9, 'Imprimindo', 0], [2, 2, 'Time de futsal', 12, 'Direto', 12, 'Na fila', 4]].forEach(([a, b, cliente, qtd, cn, pr, status, d]) => { const c = custo(p[a], db.cfg); salvar('pedidos', { ex: true, pecaId: p[a].id, nome: p[a].nome, filId: f[b].id, cliente, fone: '', qtd, canal: cn, preco: pr, taxa: taxa(pr, db.cfg.canais.find((x) => x.nome === cn)), custo: c.total, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, data: iso(), prazo: mais(d), status, entregueEm: status === 'Entregue' ? iso() : null }); });
+  if (!temNuvem()) { const o = vivos('pedidos').find((x) => x.cliente === 'Lucas'); Object.assign(maquina, { visto: new Date(f0 + 864e5).toISOString(), lista: [], estado: { id: 'exemplo', nome: 'Suporte de celular', situacao: 'imprimindo', pct: 64, minutos: 86, camada: 121, camadas: 190, ams: [['PLA', '#2F6FDE', true], ['PLA', '#F2541B'], ['PLA', '#F2F2EC'], ['', '']].map(([tipo, cor, usando], i) => ({ vaga: i + 1, tipo, cor, usando: !!usando, resta: -1 })) } }); salvar('vinculos', { id: 'exemplo', pedidoId: o.id, pecas: 1, ex: true }); }
+}
+
+/* ---------- Navegação e eventos ---------- */
+const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
+function mostrar(anima) {
+  const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava);
+  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima);
+  $('#tela').classList.toggle('anima', !!anima); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+}
+function ir(t) { tela = t; mostrar(true); scrollTo(0, 0); }
+const A = {
+  ir: (b) => ir(b.dataset.t), fechar: () => dlg.close(), novoPedido: () => janelaPedido({}), editarPedido: (b) => janelaPedido(achar('pedidos', b.dataset.id)),
+  avancar(b) { const o = achar('pedidos', b.dataset.id), s = ST[ST.indexOf(o.status) + 1]; if (s === 'Imprimindo' && !o.filId && vivos('filamentos').length) { janelaPedido(o); $('#p-status').value = s; $('#j-erro').textContent = 'Escolha o filamento para descontar do estoque.'; return; }
+    const antes = { ...o }; salvar('pedidos', { ...o, status: s, entregueEm: s === 'Entregue' ? iso() : null }); mostrar(s === 'Entregue' && tela === 'hoje'); toast(s === 'Entregue' ? `Entregue. Mais ${R(ficaParaEle(o))} para ele.` : `Agora: ${s.toLowerCase()}`, () => salvar('pedidos', antes)); },
+  canal(b) { canal = +b.dataset.i; saida(); $(`[data-a=canal][data-i="${canal}"]`).focus(); },
+  salvarPeca() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; catalogo = null; mostrar(); toast('Peça guardada no catálogo');
+    if (arq) guardar(x.id, arq).then((r) => { if (r.nuvem) salvar('pecas', { ...achar('pecas', x.id), arq: { ...x.arq, nuvem: true } }); if (!r.aqui && !r.nuvem) toast('A peça foi guardada, mas o arquivo não coube neste aparelho.'); }); },
+  async baixarArq(b) { const p = achar('pecas', b.dataset.id); try { const f = await pegar(p.id); if (!f) throw 0; baixar(f, p.arq.nome); } catch { toast('Este arquivo está em outro aparelho ou a internet caiu.'); } },
+  abrirPeca(b) { const p = achar('pecas', b.dataset.id); catalogo = p.id; calc = { nome: p.nome, g: p.g, h: p.h, m: p.m, qtd: p.qtd, manual: p.manual, extras: p.extras, foto: p.foto, arq: p.arq, cobrar: 0, lote: 1, junto: true }; blob = null; ir('preco'); },
+  novaPeca() { catalogo = null; blob = null; calc = { ...calc, nome: '', cobrar: 0, foto: null, arq: null }; mostrar(); $('#c-nome').focus(); },
+  pedirCalc() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para criar o pedido.'); } janelaPedido({ nome: calc.nome, ...(calc.cobrar ? { preco: calc.cobrar } : {}) }, { ...calc }); },
+  novoFil: () => janelaFil({}), editarFil: (b) => janelaFil(achar('filamentos', b.dataset.id)), comprar: (b) => janelaFil(achar('filamentos', b.dataset.id), true),
+  apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) catalogo = null; if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
+  todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
+  baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `guidao3d-copia-${iso()}.json`); },
+  async sair() { if (await sair()) ir('hoje'); else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
+document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } });
+document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
+document.addEventListener('submit', async (e) => {
+  e.preventDefault(); const id = e.target.id;
+  if (id === 'fcfg') { const c = structuredClone(db.cfg); for (const el of $$('[id^=a-]', e.target)) c[el.id.slice(2)] = Math.max(0, lerNumero(el.value)); for (const el of $$('[id^=t-]', e.target)) { const [, i, j, k] = el.id.split('-'); c.canais[i].faixas[j][k] = Math.max(0, lerNumero(el.value)); } if (c.canais.some((x) => x.faixas.some((f) => f.pct + c.margem >= 95))) return toast('O lucro somado à comissão precisa ficar abaixo de 95%.'); c.feito = true; salvar('cfg', c); mostrar(); toast('Ajustes salvos'); }
+  else if (id === 'fentrar') { const b = $('button', e.target); b.disabled = true; try { await entrar($('#e-mail').value, $('#e-senha').value); await lerMaquina(); conferir(); ir('hoje'); } catch (x) { b.disabled = false; $('#e-erro').textContent = x.status === 400 ? 'E-mail ou senha não conferem.' : 'Não foi possível conectar. Verifique a internet e tente de novo.'; } }
+  else if (dlg.contains(e.target)) { const erro = salvarJanela(); if (erro) $('#j-erro').textContent = erro; else { dlg.close(); mostrar(); } }
+});
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+aoMudar((mudou) => { if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
+addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });
+async function olhar() { if (document.hidden) return; if (await lerMaquina()) { conferir(); if (!dlg.open && !document.activeElement?.matches('input,select')) mostrar(); } }
+async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } }
+setInterval(olhar, 10000);
+mostrar(true); sincronizar()?.then(() => { olhar(); subirPendentes(); });
+if ('serviceWorker' in navigator && !window.PREVIA && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
