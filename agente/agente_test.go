@@ -122,3 +122,32 @@ func TestCalor(t *testing.T) {
 		t.Fatal("sem leitura não tem temperatura")
 	}
 }
+
+func TestAvisos(t *testing.T) {
+	n := time.Date(2026, 12, 29, 20, 0, 0, 0, time.Local)
+	i := &Impressao{ID: "1", Nome: "Vaso"}
+	r := Resumo{Situacao: "imprimindo", Minutos: 90, Pct: 1}
+	if l := avisosDe(i, nil, r, n); len(l) != 1 || l[0].Tipo != "inicio" || l[0].Texto != "Vaso. Termina às 21:30." {
+		t.Fatalf("%+v", l)
+	}
+	if l := avisosDe(i, nil, r, n); len(l) != 0 {
+		t.Fatal("repetiu o início")
+	}
+	if l := avisosDe(&Impressao{ID: "2"}, nil, Resumo{Situacao: "imprimindo", Minutos: 9, Pct: 40}, n); len(l) != 0 {
+		t.Fatal("avisou início no meio")
+	}
+	p := Resumo{Situacao: "pausada", Pct: 30}
+	if len(avisosDe(i, nil, p, n)) != 1 || len(avisosDe(i, nil, p, n)) != 0 {
+		t.Fatal("pausa avisa uma vez")
+	}
+	avisosDe(i, nil, r, n)
+	if len(avisosDe(i, nil, p, n)) != 1 {
+		t.Fatal("nova pausa avisa de novo")
+	}
+	if l := avisosDe(nil, &Impressao{ID: "1", Nome: "Vaso", Situacao: "parou", Pct: 40}, Resumo{}, n); len(l) != 1 || l[0].Titulo != "Vaso parou" {
+		t.Fatalf("%+v", l)
+	}
+	if s := terminaEm(300, n); s != "amanhã às 01:00" {
+		t.Fatal(s)
+	}
+}

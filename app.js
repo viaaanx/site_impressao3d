@@ -1,9 +1,10 @@
 import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, pedidoDaImpressao, aReceber, rateio, principal, roloPelaCor, pecaDaImpressao } from './calc.js';
-import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina, trocarSenha, sessaoDoAgente, pedirSenha, criarSenha } from './store.js';
+import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina, trocarSenha, sessaoAtual, sessaoDoAgente, pedirSenha, criarSenha } from './store.js';
 import { ler3mf } from './ler3mf.js';
 import { guardar, pegar, enviar, local } from './arquivos.js';
 import { objeto, carretel, marca } from './art.js';
 import { apresentar, jaViu } from './tour.js';
+import { PREFS, situacao, ligar as ligarAvisos, desligar as desligarAvisos, preferir, conferirRolos, lerAvisos, lerNovidade } from './avisos.js';
 import { VERSAO, noPC, permissao, lerAgente, configurar, remover, atualizar } from './agente.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -122,6 +123,37 @@ function vMaquina() {
   return `<section class="bloco agora" data-k="${camadasDe(e)}" data-cor="${E(cor)}"><div class="peca">${vasoDe(e, cor)}</div><div class="info"><h2>${{ imprimindo: 'Imprimindo agora', pausada: 'Impressão pausada', preparando: 'Preparando a impressão' }[e.situacao]}</h2><p class="preco" data-n="pct">${N(e.pct)}%</p><p><b>${E(e.nome || 'Sem nome')}</b></p>
     <p data-n="fim">${terminoEm(e)}</p>${e.situacao === 'pausada' || e.erro ? '<p class="ruim">A impressora pediu atenção. Veja a mensagem na tela dela.</p>' : ''}${encaixado(usa) ? `<p>Usando ${E(encaixado(usa).nome)}, da vaga ${usa.vaga}.</p>` : ''}${escolha(e.id)}${usa && !encaixado(usa) && vivos('filamentos').length ? escolhaRolo(usa) : ''}</div>${vCalor(e)}</section>${sol}`;
 }
+/* ---------- Avisos ---------- */
+const VISTO = 'camada:avisos', lerVisto = () => { try { return localStorage.getItem(VISTO) || ''; } catch { return ''; } };
+let avisos = [], novidade = null, avisosEm = 0, sitAvisos = null, rolosAvisados = '';
+const novos = () => avisos.filter((a) => a.criado > lerVisto()).length;
+const sino = () => (temNuvem() ? `<button class="sino" data-a="avisos" aria-label="Avisos${novos() ? `, ${novos()} ${novos() > 1 ? 'novos' : 'novo'}` : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></svg>${novos() ? `<i>${Math.min(9, novos())}${novos() > 9 ? '+' : ''}</i>` : ''}</button>` : '');
+async function buscarAvisos() {
+  if (!temNuvem() || trancado() || document.hidden || Date.now() - avisosEm < 55e3) return; avisosEm = Date.now();
+  const n = await lerNovidade(); if (n?.id) { if (novidade && novidade !== n.id) $('#nova').hidden = false; novidade ||= n.id; }
+  try {
+    const l = await lerAvisos(); if (n?.id && !l.some((a) => a.id === 'novidade-' + n.id)) l.push({ id: 'novidade-' + n.id, tipo: 'sistema', titulo: n.titulo, texto: n.texto, criado: n.data + 'T12:00:00+00:00' });
+    avisos = l.sort((a, b) => b.criado.localeCompare(a.criado)); $$('.sino').forEach((x) => { x.outerHTML = sino(); });
+    const baixos = vivos('filamentos').filter((f) => resta(f, vivos('pedidos'), maq()) < db.cfg.aviso).map((f) => `${f.id}-${f.g}`).join(); if (baixos && baixos !== rolosAvisados && nuvem.estado === 'ok') { rolosAvisados = baixos; const x = await conferirRolos(); if (x?.novos) avisosEm = 0; }
+  } catch {}
+}
+const ha = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : dataBR(iso(new Date(d))); };
+function pintarAvisos() {
+  const s = sitAvisos, cx = $('#av-cel'); if (!cx) return;
+  cx.innerHTML = !s ? '<p class="nota">Verificando este aparelho</p>' : {
+    desligado: () => '<p>Receba os avisos neste aparelho, mesmo com o painel fechado.</p><button type="button" class="b" data-a="ligarAvisos">Ativar notificações</button>',
+    ligado: () => `<fieldset class="prefs"><legend>Neste aparelho, avisar quando</legend>${Object.entries(PREFS).map(([k, t]) => `<label class="marca"><input type="checkbox" data-pref="${k}" ${s.prefs?.[k] !== false ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset><button type="button" class="link" data-a="desligarAvisos">Desativar neste aparelho</button>`,
+    bloqueado: () => '<p>As notificações estão bloqueadas neste navegador. Libere nas permissões do site e abra os avisos de novo.</p>',
+    instalar: () => '<p>No iPhone, as notificações funcionam com o painel na tela de início. No Safari, toque em Compartilhar e em Adicionar à Tela de Início. Depois abra por lá e ative aqui.</p>',
+    sem: () => '<p>Este navegador não recebe notificações. O histórico aparece aqui.</p>',
+  }[s.modo]();
+}
+async function janelaAvisos() {
+  const visto = lerVisto(); dlg.oninput = null; salvarJanela = () => {};
+  dlg.innerHTML = `<div class="form janela-avisos"><div class="cab"><h2>Avisos</h2><button type="button" class="link" data-a="fechar">Fechar</button></div><div id="av-cel" class="avcel"></div>${avisos.length ? `<ul class="avisos">${avisos.map((a) => `<li class="${a.criado > visto ? 'novo' : ''}" data-tipo="${E(a.tipo)}"><b>${E(a.titulo)}</b><span>${E(a.texto)}</span><small>${a.id.startsWith('novidade-') ? dataBR(iso(new Date(a.criado))) : ha(a.criado)}</small></li>`).join('')}</ul>` : '<p class="nota">Nenhum aviso ainda.</p>'}</div>`;
+  dlg.showModal(); try { localStorage.setItem(VISTO, avisos[0]?.criado || visto); } catch {} $$('.sino').forEach((x) => { x.outerHTML = sino(); });
+  pintarAvisos(); sitAvisos = await situacao(); pintarAvisos();
+}
 function vHoje() {
   const c = db.cfg, ped = vivos('pedidos'), m = mes(ped, iso().slice(0, 7), c), n = 24, fr = c.meta > 0 ? Math.max(0, Math.min(1, m.fica / c.meta)) : 0;
   let k = Math.floor(fr * n); if (fr > 0 && !k) k = 1;
@@ -131,7 +163,7 @@ function vHoje() {
   const poucos = vivos('filamentos').filter((f) => resta(f, ped, maq()) < c.aviso), falta = c.meta - m.fica, devem = ped.filter((o) => ['Pronto', 'Entregue'].includes(o.status) && deve(o)).sort((a, b) => (a.entregueEm || '9').localeCompare(b.entregueEm || '9'));
   const horas = abertos.filter((o) => o.status !== 'Pronto').reduce((x, o) => x + o.horas * o.qtd, 0), atrasados = abertos.filter((o) => o.prazo && o.prazo < iso()).length;
   const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }), kpi = (r, v, d, cl = '') => `<div><dt>${r}</dt><dd>${v}</dd><p class="${cl}">${d}</p></div>`;
-  return `<div class="cab"><div><h1>Visão geral</h1><p>${hoje[0].toUpperCase() + hoje.slice(1)}</p></div><button class="b" data-a="novoPedido">Novo pedido</button></div>
+  return `<div class="cab"><div><h1>Visão geral</h1><p>${hoje[0].toUpperCase() + hoje.slice(1)}</p></div><div class="acoes junto">${sino()}<button class="b" data-a="novoPedido">Novo pedido</button></div></div>
     ${ped.some((o) => o.ex) || vivos('pecas').some((o) => o.ex) ? `<p class="faixa">Você está vendo dados de exemplo. <button class="link" data-a="limparEx">Apagar exemplos</button></p>` : ''}
     ${!c.feito ? `<section class="bloco inicio"><div><h2>Configure seus custos</h2><p>Com o preço da impressora e do filamento, o painel calcula quanto cobrar em cada peça.</p></div><div class="acoes"><button class="b" data-a="ir" data-t="ajustes">Informar os custos</button>${window.PREVIA && !ped.length && !vivos('pecas').length ? '<button class="b vazado" data-a="exemplos">Ver com exemplos</button>' : ''}</div></section>` : ''}
     <dl class="kpis">${kpi(`Vendas em ${nomeMes}`, R(m.vendas), m.lista.length ? `${m.lista.length} ${m.lista.length > 1 ? 'pedidos entregues' : 'pedido entregue'}` : 'Nenhuma entrega ainda')}${kpi('Sobra para você', R(m.fica), 'Já sem custos e taxas', m.fica < 0 ? 'ruim' : '')}${kpi('Pedidos abertos', abertos.length, atrasados ? `${atrasados} ${atrasados > 1 ? 'atrasados' : 'atrasado'}` : 'Nenhum atrasado', atrasados ? 'ruim' : '')}${kpi('Impressão pendente', horas ? tempo(horas) : '0 h', horas ? 'Somando a fila' : 'Fila vazia')}</dl>
@@ -399,6 +431,9 @@ const A = {
     };
   },
   ir: (b) => ir(b.dataset.t), fechar: () => dlg.close(), novoPedido: () => janelaPedido({}), editarPedido: (b) => janelaPedido(achar('pedidos', b.dataset.id)),
+  avisos: () => janelaAvisos(), recarregar: () => location.reload(),
+  async ligarAvisos(b) { b.disabled = true; b.textContent = 'Ativando'; try { const ok = await ligarAvisos(sessaoAtual().uid); toast(ok ? 'Notificações ativadas' : 'O navegador não permitiu as notificações.'); } catch { toast('Não deu para ativar agora. Tente de novo.'); } sitAvisos = await situacao(); pintarAvisos(); },
+  async desligarAvisos() { try { await desligarAvisos(); toast('Notificações desativadas'); } catch { toast('Sem conexão. Tente de novo.'); } sitAvisos = await situacao(); pintarAvisos(); },
   avancar(b) { const o = achar('pedidos', b.dataset.id), s = ST[ST.indexOf(o.status) + 1]; if (s === 'Imprimindo' && !o.filId && vivos('filamentos').length) { janelaPedido(o); $('#p-status').value = s; $('#j-erro').textContent = 'Escolha o filamento para descontar do estoque.'; return; }
     const antes = { ...o }; salvar('pedidos', { ...o, status: s, entregueEm: s === 'Entregue' ? iso() : null }); mostrar(); $(`.pedido [data-id="${o.id}"]`)?.closest('.pedido').classList.add('subiu'); const falta = s === 'Entregue' ? deve({ ...o, pago: o.pago ?? 0 }) : 0; if (falta && o.pago == null) salvar('pedidos', { ...achar('pedidos', o.id), pago: 0 }); if (falta) mostrar(); toast(falta ? `Entregue. Falta receber ${R(falta)}.` : s === 'Entregue' ? `Entregue. Mais ${R(ficaParaEle(o))} para você.` : `Agora: ${s.toLowerCase()}`, () => salvar('pedidos', antes)); },
   recebi(b) { const antes = { ...achar('pedidos', b.dataset.id) }, v = deve(antes); salvar('pedidos', { ...antes, pago: antes.preco * antes.qtd }); mostrar(); toast(`Recebido: ${R(v)}`, () => salvar('pedidos', antes)); },
@@ -414,11 +449,12 @@ const A = {
   porta(b) { porta.email = $('#e-mail')?.value || porta.email; porta.modo = b.dataset.m; porta.erro = ''; mostrar(); $('#fentrar input:not([hidden])')?.focus(); }, tour: mostrarTour,
   todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
   baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
-  async sair() { if (await sair()) { rascunho = {}; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
+  async sair() { await desligarAvisos().catch(() => {}); if (await sair()) { rascunho = {}; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
 document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } if (e.target.closest('#fcfg')) { if (/^[at]-/.test(e.target.id)) rascunho[e.target.id] = e.target.value; pintarAjustes(); } });
 document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.dataset.vaga) { const id = e.target.dataset.vaga, v = e.target.value; salvar('encaixes', { ...(achar('encaixes', id) || {}), id, filId: v, auto: false, del: false }); e.target.blur(); conferir(); mostrar(); toast(v ? `Vaga com ${achar('filamentos', v).nome}` : 'Vaga sem rolo definido'); return; }
+  if (e.target.dataset.pref) { const p = Object.fromEntries($$('[data-pref]').map((x) => [x.dataset.pref, x.checked])); try { await preferir(p); sitAvisos.prefs = p; toast('Preferência salva'); } catch { e.target.checked = !e.target.checked; toast('Sem conexão. Tente de novo.'); } return; }
   if (e.target.dataset.peso) { const v = achar('vinculos', e.target.dataset.peso), g = Math.max(0, lerNumero(e.target.value)), i = maquina.lista.find((x) => x.id === v.id) || maquina.estado, us = rateio(i?.uso || v.uso, maq(), ''), n = Object.keys(us).map((k) => achar('filamentos', k)?.nome).filter(Boolean).join(' e '); salvar('vinculos', { ...v, g, uso: i?.uso || v.uso || null }); e.target.blur(); mostrar(); toast(!g ? 'Sem desconto do estoque' : n ? `Desconta de ${n}` : 'Peso guardado. Falta dizer em Filamentos qual rolo está na vaga.'); return; }
   if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
 document.addEventListener('submit', async (e) => {
@@ -427,7 +463,7 @@ document.addEventListener('submit', async (e) => {
   else if (id === 'fentrar') await enviarPorta(e.target);
   else if (dlg.contains(e.target)) { const erro = await salvarJanela(); if (erro) $('#j-erro').textContent = erro; else { dlg.close(); if (tela === 'estoque') conferir(); mostrar(); } }
 });
-dlg.addEventListener('input', () => { $('#j-erro').textContent = ''; });
+dlg.addEventListener('input', () => { if ($('#j-erro')) $('#j-erro').textContent = ''; });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 aoMudar((mudou) => { if (porta.modo === 'nova') return; if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
 addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });
@@ -440,7 +476,10 @@ async function olhar(rapido) {
 let batida = 0; // com a impressora trabalhando e o Início aberto, olha a cada 4 segundos. Fora isso, a cada 12
 const tique = () => { const e = maquina.estado, viva = e && (['imprimindo', 'pausada', 'preparando'].includes(e.situacao) || e.bico?.agora >= 50); if (++batida % 3 === 0 || (viva && tela === 'hoje')) olhar(batida % 3 !== 0); };
 async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } }
-setInterval(tique, 4000); setInterval(() => { if (!document.hidden) verAgente(); }, 4000);
+setInterval(tique, 4000); setInterval(buscarAvisos, 6e4); document.addEventListener('visibilitychange', buscarAvisos); setTimeout(buscarAvisos, 1500);
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'aviso') { avisosEm = 0; buscarAvisos(); } });
+if (location.hash === '#avisos') { history.replaceState(null, '', '/'); setTimeout(() => { if (!trancado() && !dlg.open) { avisosEm = 0; buscarAvisos().then(janelaAvisos); } }, 600); }
+ setInterval(() => { if (!document.hidden) verAgente(); }, 4000);
 if (location.hash === '#impressora') { tela = 'ajustes'; aba = 'impressora'; history.replaceState(null, '', '/'); }
 if (/access_token=|error_code=/.test(location.hash)) { // voltou pelo link do e-mail
   const q = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', '/');

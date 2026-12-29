@@ -210,14 +210,15 @@ func resumir(p obj) Resumo {
 }
 
 type Impressao struct {
-	ID       string  `json:"id"`
-	Tarefa   string  `json:"tarefa,omitempty"`
-	Nome     string  `json:"nome"`
-	Inicio   string  `json:"inicio"`
-	Fim      string  `json:"fim,omitempty"`
-	Situacao string  `json:"situacao,omitempty"`
-	Pct      float64 `json:"pct"`
-	Uso      []Uso   `json:"uso,omitempty"`
+	ID       string   `json:"id"`
+	Tarefa   string   `json:"tarefa,omitempty"`
+	Nome     string   `json:"nome"`
+	Inicio   string   `json:"inicio"`
+	Fim      string   `json:"fim,omitempty"`
+	Situacao string   `json:"situacao,omitempty"`
+	Pct      float64  `json:"pct"`
+	Uso      []Uso    `json:"uso,omitempty"`
+	Avisou   []string `json:"avisou,omitempty"`
 }
 
 func rodando(s string) bool   { return s == "imprimindo" || s == "pausada" || s == "preparando" }

@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-var versao = 5
+var versao = 6
 
 var versaoTeste string // só nos testes, com -ldflags -X
 const painel = "https://willabprint.vercel.app"
@@ -47,6 +47,8 @@ type Config struct {
 	Pendentes                                     []Impressao
 	Atual                                         *Impressao
 	Rolos                                         map[int]Rolo
+	Avisos                                        []Aviso
+	Novidade                                      string
 }
 type Agente struct {
 	sync.Mutex
@@ -62,6 +64,7 @@ type Agente struct {
 	parar                               chan struct{}
 	ultimoTxt                           string
 	ultimoEnvio                         time.Time
+	avisoFalhou                         time.Time
 	enviando, configurando, atualizando sync.Mutex
 }
 
@@ -151,11 +154,13 @@ func (a *Agente) receber(p obj) {
 		atual.Uso = append([]Uso(nil), atual.Uso...) // a anterior ainda é comparada abaixo
 		somarUso(atual, pct, r.Ams)
 	}
+	novos := avisosDe(atual, fim, r, time.Now())
+	a.avisar(novos...)
 	a.cfg.Atual = atual
 	if fim != nil {
 		a.cfg.Pendentes = append(a.cfg.Pendentes, *fim)
 	}
-	if agora, _ := json.Marshal(atual); fim != nil || trocou || !bytes.Equal(antes, agora) {
+	if agora, _ := json.Marshal(atual); fim != nil || trocou || len(novos) > 0 || !bytes.Equal(antes, agora) {
 		a.gravar()
 	}
 }
@@ -310,7 +315,13 @@ func (a *Agente) enviar() {
 	a.Lock()
 	ok := a.pronto() && a.erro != "conta" && a.estado["gcode_state"] != nil && time.Since(a.ultima) < 2*time.Minute // sem leitura nova, o painel mostra "sem sinal"
 	a.Unlock()
-	if !ok {
+	if !ok { // impressora desligada: só entrega avisos que estiverem na fila
+		a.Lock()
+		fila := a.pronto() && a.erro != "conta" && len(a.cfg.Avisos) > 0
+		a.Unlock()
+		if fila && a.entrar() == nil {
+			a.mandarAvisos()
+		}
 		return
 	}
 	err := a.entrar()
@@ -353,6 +364,9 @@ func (a *Agente) enviar() {
 			if err = a.chamar(c, "/rest/v1/impressora", obj{"user_id": c.UID, "estado": r, "visto": hora(time.Now())}, nil, t); err == nil {
 				a.ultimoTxt, a.ultimoEnvio = string(b), time.Now()
 			}
+		}
+		if err == nil {
+			a.mandarAvisos()
 		}
 	}
 	var h errHTTP
@@ -530,6 +544,18 @@ func main() {
 	}()
 	esperaAt, _ := time.ParseDuration(env("AGENTE_ESPERA", "1m"))
 	go a.manterAtualizado(esperaAt, 6*time.Hour)
+	novidades := os.Getenv("AGENTE_NOVIDADES")
+	if os.Getenv("AGENTE_ORIGEM") == "" {
+		novidades = painel + "/novidades.json"
+	}
+	if novidades != "" {
+		go func() {
+			for {
+				a.verNovidades(novidades)
+				time.Sleep(time.Hour)
+			}
+		}()
+	}
 	if !fundo {
 		abrirPagina(painel + "/#impressora")
 	}

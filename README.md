@@ -50,3 +50,10 @@ Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da i
 ## Esqueci a senha
 
 Está pronto, mas escondido. Para ligar: configure o SMTP e o URL Configuration em Authentication, no Supabase, e acrescente `recuperar: true` em `config.js`.
+
+## Notificações
+
+O agente percebe o evento e chama a função `supabase/functions/avisos`, que guarda o aviso e envia para os aparelhos ligados. A chave que assina os envios é criada pela própria função e fica em `avisos_chave`, sem acesso de fora.
+
+- Ao mudar `calc.js`, copie para `supabase/functions/avisos/calc.js` e publique a função de novo: ela usa a mesma conta de estoque.
+- Para avisar uma novidade do painel, troque o `id`, o `titulo` e o `texto` em `novidades.json`. Os agentes conferem de hora em hora.

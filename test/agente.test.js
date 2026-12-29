@@ -6,3 +6,4 @@ test('agente publicado combina com o aviso de versão', () => {
   assert.equal(createHash('sha256').update(ler('baixar/AgenteImpressora.exe')).digest('hex'), j.sha256);
   assert.equal(j.versao, v('agente/main.go', /^var versao = (\d+)/m)); assert.equal(j.versao, v('agente.js', /VERSAO = (\d+)/));
 });
+test('a função de avisos usa a mesma conta de estoque', () => assert.equal(String(ler('supabase/functions/avisos/calc.js')), String(ler('calc.js'))));

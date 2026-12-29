@@ -31,6 +31,7 @@ async function api(caminho, op = {}) {
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 function guardarSessao(s) { sessao = s && { access_token: s.access_token, refresh_token: s.refresh_token, vence: Date.now() + (s.expires_in - 60) * 1000, uid: s.user.id }; gravar(SESSAO, sessao); }
+export const chamar = async (caminho, op) => { await renovar(); return api(caminho, op); };
 let renovando = null;
 export const sessaoAtual = () => sessao;
 export function renovar() {
