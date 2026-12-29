@@ -41,11 +41,14 @@ export function renovar() {
 // O que o agente (programa no computador de casa) leu da impressora.
 const MAQ = 'camada:maquina';
 export const maquina = { estado: null, visto: null, lista: [], ...ler(MAQ) };
-export async function lerMaquina() {
+let listaEm = 0;
+// rapido: busca só a situação. A lista de impressões vem a cada minuto ou quando muda a impressão.
+export async function lerMaquina(rapido) {
   if (!temNuvem() || !sessao) return false;
   try {
     await renovar();
-    const [[m], lista] = await Promise.all([api('/rest/v1/impressora?select=estado,visto'), api('/rest/v1/impressoes?select=id,nome,inicio,fim,situacao,pct,uso&order=inicio.desc&limit=200')]);
+    const [m] = await api('/rest/v1/impressora?select=estado,visto'); let lista = maquina.lista;
+    if (!rapido || (m?.estado?.id || null) !== (maquina.estado?.id || null) || Date.now() - listaEm > 6e4) { lista = await api('/rest/v1/impressoes?select=id,nome,inicio,fim,situacao,pct,uso&order=inicio.desc&limit=200'); listaEm = Date.now(); }
     const antes = JSON.stringify(maquina); Object.assign(maquina, { estado: m?.estado || null, visto: m?.visto || null, lista }); gravar(MAQ, maquina);
     return antes !== JSON.stringify(maquina);
   } catch { return false; }

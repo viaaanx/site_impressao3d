@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-var versao = 4
+var versao = 5
 
 var versaoTeste string // só nos testes, com -ldflags -X
 const painel = "https://willabprint.vercel.app"

@@ -112,3 +112,13 @@ func TestRoloUsado(t *testing.T) {
 		t.Fatalf("%+v", i.Uso)
 	}
 }
+
+func TestCalor(t *testing.T) {
+	r := resumir(obj{"nozzle_temper": 219.6, "nozzle_target_temper": 220.0, "bed_temper": 64.4, "bed_target_temper": 65.0})
+	if r.Bico == nil || r.Bico.Agora != 220 || r.Bico.Meta != 220 || r.Mesa.Agora != 64 || r.Mesa.Meta != 65 {
+		t.Fatalf("%+v %+v", r.Bico, r.Mesa)
+	}
+	if resumir(obj{}).Bico != nil {
+		t.Fatal("sem leitura não tem temperatura")
+	}
+}

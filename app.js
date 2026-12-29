@@ -74,16 +74,53 @@ function conferir() {
   }
   for (const o of vivos('pedidos')) if (o.status === 'Imprimindo' && feitas(o, maq()) >= o.qtd) { salvar('pedidos', { ...o, status: 'Pronto' }); toast(`${o.nome} ficou pronto`); }
 }
+// Temperatura: a cor vai do frio ao vermelho conforme esquenta, e o desenho brilha junto.
+const TERMO = { bico: { nome: 'Bico', max: 260 }, mesa: { nome: 'Mesa', max: 80 } }; // max: onde a cor chega ao topo
+function corCalor(k) {
+  const p = [[0, 111, 154, 148], [.35, 245, 184, 28], [.7, 242, 84, 27], [1, 190, 24, 24]], i = Math.max(1, p.findIndex((x) => k <= x[0])), [a, b] = [p[i - 1], p[i]], t = (k - a[0]) / (b[0] - a[0]);
+  return `rgb(${[1, 2, 3].map((j) => Math.round(a[j] + (b[j] - a[j]) * t)).join(',')})`;
+}
+const quente = (q, t) => Math.max(0, Math.min(1, (t.agora - 25) / (TERMO[q].max - 25)));
+function recadoCalor(q, t) {
+  const d = t.meta - t.agora;
+  if (t.meta > 0) return d > 3 ? `Esquentando, faltam ${d}°` : d < -5 ? `Esfriando até ${t.meta}°` : `No ponto, meta de ${t.meta}°`;
+  return t.agora >= 50 ? 'Desligando. Ainda queima, não encoste.' : t.agora >= 35 ? 'Esfriando, ainda morno' : 'Frio';
+}
+const DESENHO = {
+  bico: '<path class="metal" d="M42 8h36v26H42z"/><path class="risca" d="M42 15h36M42 21h36M42 27h36"/><path class="cor" d="M44 36h32v12L65 64H55L44 48z"/><path class="cor fio" d="M57.5 66h5v14h-5z"/>',
+  mesa: '<path class="onda" d="M34 50c-6-8 6-12 0-20M60 50c-6-8 6-12 0-20M86 50c-6-8 6-12 0-20"/><rect class="cor" x="12" y="60" width="96" height="9" rx="4.5"/><rect class="metal" x="22" y="73" width="76" height="5" rx="2.5"/>',
+};
+function vCalor(e) {
+  if (!e?.bico || !e?.mesa) return '';
+  return `<div class="calor">${['bico', 'mesa'].map((q) => { const t = e[q], k = quente(q, t); return `<div class="termo" data-q="${q}" style="--c:${corCalor(k)};--k:${k.toFixed(3)};--f:${t.meta > 0 ? Math.min(1, t.agora / t.meta).toFixed(3) : 0}"><svg viewBox="0 0 120 88" aria-hidden="true"><ellipse class="brilho" cx="60" cy="${q === 'bico' ? 58 : 62}" rx="${q === 'bico' ? 34 : 58}" ry="${q === 'bico' ? 34 : 22}"/>${DESENHO[q]}</svg><div><span>${TERMO[q].nome}</span><b><span data-t>${t.agora}</span>°C</b><i class="regua" ${t.meta > 0 ? '' : 'hidden'}></i><small>${recadoCalor(q, t)}</small></div></div>`; }).join('')}</div>`;
+}
+const morna = (e) => e?.bico?.agora >= 50 || e?.mesa?.agora >= 40 || e?.bico?.meta > 0;
+const terminoEm = (e) => `${e.minutos > 0 ? `Termina às ${hora(new Date(Date.now() + e.minutos * 6e4))}, faltam ${tempo(e.minutos / 60)}` : ''}${e.camadas ? `${e.minutos > 0 ? '. ' : ''}Camada ${N(e.camada)} de ${N(e.camadas)}` : ''}`;
+// Resume o que muda a estrutura do quadro. Se for igual, dá para trocar só os números, sem redesenhar a tela.
+const chaveMaq = () => { const e = maquina.estado; return e ? [e.id, e.situacao, !!e.erro, morna(e), Date.now() - new Date(maquina.visto) > 3 * 6e4, !!e.bico, (e.ams || []).map((t) => [t.troca, t.usando]), vivos('vinculos').find((v) => v.id === e.id)?.pedidoId].join('|') : ''; };
+let chaveVista = '';
+function trocarNumeros() {
+  const e = maquina.estado, q = $('.agora'); if (q) {
+    const p = $('[data-n=pct]', q), de = valorDe(p); if (de !== e.pct) { contar(p, de, e.pct, (v) => `${N(v)}%`); if (parado.matches) p.textContent = `${N(e.pct)}%`; const k = camadasDe(e); if (k !== +q.dataset.k) { q.dataset.k = k; $('.peca', q).innerHTML = vasoDe(e, q.dataset.cor); } }
+    $('[data-n=fim]', q).textContent = terminoEm(e);
+  }
+  if (e?.bico && e.mesa) for (const x of ['bico', 'mesa']) {
+    const el = $(`.termo[data-q=${x}]`), t = e[x], k = quente(x, t); if (!el) continue; const n = $('[data-t]', el), de = valorDe(n);
+    if (parado.matches) n.textContent = t.agora; else contar(n, de, t.agora, (v) => String(Math.round(v))); $('small', el).textContent = recadoCalor(x, t); $('.regua', el).hidden = !(t.meta > 0);
+    el.style.setProperty('--c', corCalor(k)); el.style.setProperty('--k', k.toFixed(3)); el.style.setProperty('--f', t.meta > 0 ? Math.min(1, t.agora / t.meta).toFixed(3) : 0);
+  }
+}
+const camadasDe = (e) => Math.max(1, Math.round((e.pct / 100) * 28)), vasoDe = (e, cor) => objeto('vaso', Array(camadasDe(e)).fill(cor), 28, { rotulo: `${N(e.pct)}% impresso` });
 function vMaquina() {
   const e = maquina.estado, soltas = maquina.lista.filter((i) => i.situacao === 'terminou' && Date.now() - new Date(i.fim) < 7 * 864e5 && !db.vinculos.some((v) => v.id === i.id && !v.del && (v.pedidoId !== 'teste' || v.g != null))).slice(0, 3);
   const sol = soltas.length ? `<section class="bloco"><h2>Impressões sem pedido</h2>${soltas.map((i) => `<div class="solta"><p><b>${E(i.nome)}</b><br>Terminou em ${dataBR(iso(new Date(i.fim)))}, às ${hora(new Date(i.fim))}</p>${escolha(i.id)}</div>`).join('')}</section>` : '';
   if (!e) return sol;
   const mudo = Date.now() - new Date(maquina.visto) > 3 * 6e4, rod = ['imprimindo', 'pausada', 'preparando'].includes(e.situacao), ult = maquina.lista[0];
   if (mudo) return `<p class="faixa">Sem sinal da impressora desde ${dataBR(iso(new Date(maquina.visto)))}, às ${hora(new Date(maquina.visto))}. Confira se o computador de casa está ligado.</p>${sol}`;
-  if (!rod) return `<section class="bloco"><h2>Impressora livre</h2><p>${ult?.situacao === 'parou' && Date.now() - new Date(ult.fim) < 864e5 ? `A última impressão, ${E(ult.nome)}, parou em ${N(ult.pct)}%. Confira a mesa antes de repetir.` : 'Dá para começar o próximo pedido da fila.'}</p></section>${sol}`;
-  const v = vivos('vinculos').find((x) => x.id === e.id), o = v && achar('pedidos', v.pedidoId), usa = (e.ams || []).find((t) => t.usando && t.troca), cor = encaixado(usa)?.cor || achar('filamentos', o?.filId)?.cor || e.cor || '#2F6FDE', k = Math.max(1, Math.round((e.pct / 100) * 28));
-  return `<section class="bloco agora"><div class="peca">${objeto('vaso', Array(k).fill(cor), 28, { rotulo: `${N(e.pct)}% impresso` })}</div><div class="info"><h2>${{ imprimindo: 'Imprimindo agora', pausada: 'Impressão pausada', preparando: 'Preparando a impressão' }[e.situacao]}</h2><p class="preco">${N(e.pct)}%</p><p><b>${E(e.nome || 'Sem nome')}</b></p>
-    <p>${e.minutos > 0 ? `Termina às ${hora(new Date(Date.now() + e.minutos * 6e4))}, faltam ${tempo(e.minutos / 60)}` : ''}${e.camadas ? `${e.minutos > 0 ? '. ' : ''}Camada ${N(e.camada)} de ${N(e.camadas)}` : ''}</p>${e.situacao === 'pausada' || e.erro ? '<p class="ruim">A impressora pediu atenção. Veja a mensagem na tela dela.</p>' : ''}${encaixado(usa) ? `<p>Usando ${E(encaixado(usa).nome)}, da vaga ${usa.vaga}.</p>` : ''}${escolha(e.id)}${usa && !encaixado(usa) && vivos('filamentos').length ? escolhaRolo(usa) : ''}</div></section>${sol}`;
+  if (!rod) return `<section class="bloco"><h2>Impressora livre</h2><p>${ult?.situacao === 'parou' && Date.now() - new Date(ult.fim) < 864e5 ? `A última impressão, ${E(ult.nome)}, parou em ${N(ult.pct)}%. Confira a mesa antes de repetir.` : 'Dá para começar o próximo pedido da fila.'}</p>${morna(e) ? vCalor(e) : ''}</section>${sol}`;
+  const v = vivos('vinculos').find((x) => x.id === e.id), o = v && achar('pedidos', v.pedidoId), usa = (e.ams || []).find((t) => t.usando && t.troca), cor = encaixado(usa)?.cor || achar('filamentos', o?.filId)?.cor || e.cor || '#2F6FDE';
+  return `<section class="bloco agora" data-k="${camadasDe(e)}" data-cor="${E(cor)}"><div class="peca">${vasoDe(e, cor)}</div><div class="info"><h2>${{ imprimindo: 'Imprimindo agora', pausada: 'Impressão pausada', preparando: 'Preparando a impressão' }[e.situacao]}</h2><p class="preco" data-n="pct">${N(e.pct)}%</p><p><b>${E(e.nome || 'Sem nome')}</b></p>
+    <p data-n="fim">${terminoEm(e)}</p>${e.situacao === 'pausada' || e.erro ? '<p class="ruim">A impressora pediu atenção. Veja a mensagem na tela dela.</p>' : ''}${encaixado(usa) ? `<p>Usando ${E(encaixado(usa).nome)}, da vaga ${usa.vaga}.</p>` : ''}${escolha(e.id)}${usa && !encaixado(usa) && vivos('filamentos').length ? escolhaRolo(usa) : ''}</div>${vCalor(e)}</section>${sol}`;
 }
 function vHoje() {
   const c = db.cfg, ped = vivos('pedidos'), m = mes(ped, iso().slice(0, 7), c), n = 24, fr = c.meta > 0 ? Math.max(0, Math.min(1, m.fica / c.meta)) : 0;
@@ -324,13 +361,13 @@ function exemplos() {
   const p = [['Suporte de celular', 80, 4, 0, 1, 10, 0], ['Placa Pix com QR code', 60, 2, 30, 1, 10, 0], ['Chaveiro personalizado', 60, 3, 0, 6, 5, .5]].map(([nome, g, h, m, qtd, manual, extras]) => salvar('pecas', { nome, g, h, m, qtd, manual, extras, ex: true }));
   const f = [['PLA azul', '#2F6FDE', 1000], ['PLA laranja', '#F2541B', 1000], ['PLA branco', '#F2F2EC', 1000]].map(([nome, cor, g]) => salvar('filamentos', { nome, cor, g, pago: 100, testes: nome === 'PLA branco' ? 860 : 60, ultimo: 1000, ex: true }));
   [[0, 0, 'Marina', 2, 'Direto', 45, 'Entregue', 0], [2, 1, 'Escola do bairro', 30, 'Direto', 12, 'Entregue', 0], [1, 0, 'Padaria', 2, 'Direto', 50, 'Entregue', 0], [1, 1, 'Barbearia', 1, 'Direto', 45, 'Pronto', 1], [0, 0, 'Lucas', 1, 'Shopee', 49.9, 'Imprimindo', 0], [2, 2, 'Time de futsal', 12, 'Direto', 12, 'Na fila', 4]].forEach(([a, b, cliente, qtd, cn, pr, status, d]) => { const c = custo(p[a], db.cfg); salvar('pedidos', { ex: true, pecaId: p[a].id, nome: p[a].nome, filId: f[b].id, cliente, fone: '', qtd, canal: cn, preco: pr, taxa: taxa(pr, db.cfg.canais.find((x) => x.nome === cn)), custo: c.total, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, data: iso(), prazo: mais(d), status, entregueEm: status === 'Entregue' ? iso() : null }); });
-  if (!temNuvem()) { const o = vivos('pedidos').find((x) => x.cliente === 'Lucas'); Object.assign(maquina, { visto: new Date(f0 + 864e5).toISOString(), lista: [], estado: { id: 'exemplo', nome: 'Suporte de celular', situacao: 'imprimindo', pct: 64, minutos: 86, camada: 121, camadas: 190, ams: [['PLA', '#2F6FDE', true], ['PLA', '#F2541B'], ['PLA', '#F2F2EC'], ['', '']].map(([tipo, cor, usando], i) => ({ vaga: i + 1, tipo, cor, usando: !!usando, resta: -1 })) } }); salvar('vinculos', { id: 'exemplo', pedidoId: o.id, pecas: 1, ex: true }); }
+  if (!temNuvem()) { const o = vivos('pedidos').find((x) => x.cliente === 'Lucas'); Object.assign(maquina, { visto: new Date(f0 + 864e5).toISOString(), lista: [], estado: { id: 'exemplo', nome: 'Suporte de celular', situacao: 'imprimindo', pct: 64, bico: { agora: 220, meta: 220 }, mesa: { agora: 65, meta: 65 }, minutos: 86, camada: 121, camadas: 190, ams: [['PLA', '#2F6FDE', true], ['PLA', '#F2541B'], ['PLA', '#F2F2EC'], ['', '']].map(([tipo, cor, usando], i) => ({ vaga: i + 1, tipo, cor, usando: !!usando, resta: -1 })) } }); salvar('vinculos', { id: 'exemplo', pedidoId: o.id, pecas: 1, ex: true }); }
 }
 
 /* ---------- Navegação e eventos ---------- */
 const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
 function mostrar(anima) {
-  const trava = trancado(); document.body.classList.toggle('fora', trava); $('meta[name=theme-color]').content = trava ? '#143231' : '#E9EEEC';
+  const trava = trancado(); chaveVista = chaveMaq(); document.body.classList.toggle('fora', trava); $('meta[name=theme-color]').content = trava ? '#143231' : '#E9EEEC';
   $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') { pintarAjustes(true); vistaImp = ''; pintarImpressora(); verAgente(); }
   $('#tela').classList.toggle('anima', !!anima); $('nav').style.setProperty('--i', Object.keys(T).indexOf(tela)); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
 }
@@ -394,9 +431,16 @@ dlg.addEventListener('input', () => { $('#j-erro').textContent = ''; });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 aoMudar((mudou) => { if (porta.modo === 'nova') return; if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
 addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });
-async function olhar() { if (document.hidden || trancado()) return; if (await lerMaquina()) { conferir(); if (tela === 'ajustes') return dlg.open || pintarImpressora(); if (!dlg.open && !document.activeElement?.matches('input,select')) mostrar(); } }
+async function olhar(rapido) {
+  if (document.hidden || trancado()) return; const lista = JSON.stringify(maquina.lista), mudou = await lerMaquina(rapido === true); if (mudou) conferir();
+  if (tela === 'ajustes') { if (mudou && !dlg.open) pintarImpressora(); return; }
+  if (tela === 'hoje' && chaveVista === chaveMaq() && lista === JSON.stringify(maquina.lista)) { if (mudou) trocarNumeros(); return; }
+  if ((mudou || chaveVista !== chaveMaq()) && !dlg.open && !document.activeElement?.matches('input,select')) mostrar();
+}
+let batida = 0; // com a impressora trabalhando e o Início aberto, olha a cada 4 segundos. Fora isso, a cada 12
+const tique = () => { const e = maquina.estado, viva = e && (['imprimindo', 'pausada', 'preparando'].includes(e.situacao) || e.bico?.agora >= 50); if (++batida % 3 === 0 || (viva && tela === 'hoje')) olhar(batida % 3 !== 0); };
 async function subirPendentes() { if (!temNuvem() || !logado()) return; for (const p of vivos('pecas')) if (p.arq && !p.arq.nuvem) { const f = await local(p.id); if (f && await enviar(p.id, f)) salvar('pecas', { ...achar('pecas', p.id), arq: { ...p.arq, nuvem: true } }); } }
-setInterval(olhar, 10000); setInterval(() => { if (!document.hidden) verAgente(); }, 4000);
+setInterval(tique, 4000); setInterval(() => { if (!document.hidden) verAgente(); }, 4000);
 if (location.hash === '#impressora') { tela = 'ajustes'; aba = 'impressora'; history.replaceState(null, '', '/'); }
 if (/access_token=|error_code=/.test(location.hash)) { // voltou pelo link do e-mail
   const q = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', '/');

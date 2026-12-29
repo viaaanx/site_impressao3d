@@ -3,6 +3,7 @@ package main
 // Transforma as mensagens da impressora no que o painel mostra. Mesma regra que o painel espera em impressora.estado.
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -140,6 +141,22 @@ type Resumo struct {
 	Cor      string  `json:"cor"`
 	Ams      []Vaga  `json:"ams"`
 	Uso      []Uso   `json:"uso,omitempty"`
+	Bico     *Calor  `json:"bico,omitempty"`
+	Mesa     *Calor  `json:"mesa,omitempty"`
+}
+
+// Calor em graus inteiros: a leitura oscila em décimos e não vale um envio para cada um.
+type Calor struct {
+	Agora int `json:"agora"`
+	Meta  int `json:"meta"`
+}
+
+func calor(p obj, nome string) *Calor {
+	t := num(p[nome+"_temper"], -1)
+	if t < 0 {
+		return nil
+	}
+	return &Calor{Agora: int(math.Round(t)), Meta: int(math.Round(num(p[nome+"_target_temper"], 0)))}
 }
 
 var situacoes = map[string]string{"RUNNING": "imprimindo", "PAUSE": "pausada", "PREPARE": "preparando", "SLICING": "preparando", "FINISH": "terminou", "FAILED": "parou", "IDLE": "livre"}
@@ -147,6 +164,7 @@ var hex8 = regexp.MustCompile(`^[0-9A-Fa-f]{8}$`)
 
 func resumir(p obj) Resumo {
 	r := Resumo{Situacao: situacoes[texto(p["gcode_state"])], Nome: texto(p["subtask_name"]), Pct: num(p["mc_percent"], 0), Minutos: num(p["mc_remaining_time"], 0), Camada: num(p["layer_num"], 0), Camadas: num(p["total_layer_num"], 0), Erro: num(p["print_error"], 0), Ams: []Vaga{}}
+	r.Bico, r.Mesa = calor(p, "nozzle"), calor(p, "bed")
 	if r.Situacao == "" {
 		r.Situacao = "livre"
 	}
