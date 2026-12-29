@@ -131,18 +131,42 @@ function vEstoque() {
   ${maquina.estado?.ams?.length ? `<section class="bloco"><h2>Encaixados na impressora</h2><ul class="ams">${maquina.estado.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}${t.usando ? ', em uso' : ''}</b><br>${t.tipo ? E(t.tipo) : 'Vazio'}${t.resta >= 0 ? `, cerca de ${N(t.resta)}%` : ''}</span></li>`).join('')}</ul></section>` : ''}`;
 }
 /* ---------- Ajustes ---------- */
+const olho = (alvo) => `<button type="button" class="olho" data-a="verSenha" data-alvo="${alvo}" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="M4 20 20 4"/></svg></button>`;
+const campoSenha = (id, r, auto, dica = '') => `<label class="campo largo" for="${id}"><span>${r}</span><span class="cx"><input type="password" id="${id}" autocomplete="${auto}" required>${olho(id)}</span>${dica ? `<small>${dica}</small>` : ''}</label>`;
+let rascunho = {}; // ajustes digitados e ainda não salvos
+let venda = 50;
 function vAjustes() {
-  const c = db.cfg, cam = [['impressora', 'Preço da impressora', 'R$', 'O que foi pago, com frete.'], ['kg', 'Filamento, por kg', 'R$', 'Preço de um rolo de 1 kg.'], ['kwh', 'Energia, por kWh', 'R$', 'Na conta de luz: valor dividido pelos kWh.'], ['hora', 'Hora de trabalho', 'R$', 'Só o trabalho manual, não a máquina.'], ['emb', 'Embalagem', 'R$', 'Por pacote enviado.'], ['meta', 'Meta por mês', 'R$', 'Quanto você quer que sobre.']];
-  const cam2 = [['margem', 'Lucro sobre o preço', '%', 'Além da mão de obra.'], ['fixo', 'Custos fixos por mês', 'R$', 'MEI, anúncios, internet.'], ['falha', 'Reserva para falhas', '%', 'Cobre peças que saem ruins.'], ['vida', 'Vida útil', 'h', 'Horas até trocar a impressora.'], ['watts', 'Consumo', 'W', 'Média durante a impressão.'], ['aviso', 'Avisar filamento em', 'g', 'Quando mostrar "comprar".']];
-  const cp = ([k, r, u, d]) => inp('a-' + k, r, c[k], u, '', d);
-  return `<div class="cab"><h1>Ajustes</h1></div><form class="bloco form" id="fcfg"><h2>Preencha com os seus valores</h2><p>${c.feito ? 'Mudanças valem para os próximos pedidos. Os antigos guardam o custo da época.' : 'Os valores abaixo são estimativas. Troque pelos reais e salve.'}</p>${cam.map(cp).join('')}
-  <h2>Pode deixar assim no começo</h2>${cam2.map(cp).join('')}
-  <h2>Taxas de venda</h2><p>A Shopee segue a tabela de 01/10/2026. O Mercado Livre é aproximado, porque varia com peso e medidas. Confira no simulador deles.</p>
-  ${c.canais.map((x, i) => `<fieldset class="largo taxas"><legend>${E(x.nome)}</legend>${x.faixas.map((f, j) => `<div><span>${x.faixas.length === 1 ? 'Qualquer preço' : f.ate == null ? 'Acima disso' : `Até ${R(f.ate)}`}</span><span class="cx"><input id="t-${i}-${j}-pct" aria-label="Comissão" inputmode="decimal" value="${campoN(f.pct)}"><em>%</em></span><span class="cx"><input id="t-${i}-${j}-fixo" aria-label="Taxa fixa" inputmode="decimal" value="${campoN(f.fixo)}"><em class="antes">R$</em></span></div>`).join('')}</fieldset>`).join('')}
-  <div class="acoes largo"><button class="b">Salvar ajustes</button></div></form>
-  <section class="bloco"><h2>Seus dados</h2><p>${temNuvem() ? (nuvem.estado === 'falhou' ? 'Sem conexão com a nuvem. As mudanças estão guardadas neste aparelho e sobem depois.' : 'Os dados sincronizam entre os aparelhos com esta conta.') : 'Os dados ficam só neste aparelho e navegador. Baixe uma cópia de vez em quando.'}</p><div class="acoes"><button class="b vazado" data-a="baixar">Baixar cópia</button><label class="b vazado">Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json" hidden></label>${temNuvem() ? '<button class="b vazado" data-a="senha">Trocar senha</button><button class="b vazado" data-a="sair">Sair da conta</button>' : ''}</div></section>`;
+  const c = db.cfg, cp = ([k, r, u, d]) => inp('a-' + k, r, c[k], u, '', d);
+  const parte = (t, d, corpo) => `<section class="parte"><div class="sobre"><h2>${t}</h2><p>${d}</p></div><div class="bloco form">${corpo}</div></section>`;
+  const faixa = (x, j) => { const f = x.faixas[j], de = j ? x.faixas[j - 1].ate + .01 : 0; return x.faixas.length === 1 ? 'Qualquer preço' : f.ate == null ? `A partir de ${R(de)}` : j ? `${R(de)} a ${R(f.ate)}` : `Até ${R(f.ate)}`; };
+  const nota = { Shopee: 'Tabela da Shopee em vigor desde 01/10/2026.', 'Mercado Livre': 'Valores aproximados: o custo muda com peso e medidas. Confira no simulador deles.' };
+  const canalV = (x, i) => `<div class="canal"><div class="topo"><h3>${E(x.nome)}</h3><p id="v-${i}"></p></div>
+    <details><summary>${x.faixas.length === 1 && !x.faixas[0].pct && !x.faixas[0].fixo ? 'Usar taxa de maquininha' : 'Ver e alterar taxas'}</summary>${nota[x.nome] ? `<p class="nota">${nota[x.nome]}</p>` : '<p class="nota">No Pix ou dinheiro não há taxa. Se usar maquininha, coloque a porcentagem dela.</p>'}
+    <table><thead><tr><th scope="col">Preço da peça</th><th scope="col">Comissão</th><th scope="col">Taxa fixa</th></tr></thead><tbody>${x.faixas.map((f, j) => `<tr><th scope="row">${faixa(x, j)}</th><td><span class="cx"><input id="t-${i}-${j}-pct" aria-label="Comissão, ${E(x.nome)}, ${faixa(x, j)}" inputmode="decimal" value="${campoN(f.pct)}"><em>%</em></span></td><td><span class="cx"><em class="antes">R$</em><input id="t-${i}-${j}-fixo" aria-label="Taxa fixa, ${E(x.nome)}, ${faixa(x, j)}" inputmode="decimal" value="${campoN(f.fixo)}"></span></td></tr>`).join('')}</tbody></table></details></div>`;
+  return `<div class="cab"><div><h1>Ajustes</h1><p>${c.feito ? 'As mudanças valem para os próximos pedidos. Os antigos guardam o custo da época.' : 'Os valores são estimativas. Troque pelos seus e salve.'}</p></div></div>
+  <form id="fcfg" class="ajustes">
+  ${parte('Materiais', 'O que você paga para produzir e enviar cada peça.', [['kg', 'Filamento, por kg', 'R$', 'Preço de um rolo de 1 kg.'], ['kwh', 'Energia, por kWh', 'R$', 'Na conta de luz: valor dividido pelos kWh.'], ['emb', 'Embalagem', 'R$', 'Por pacote enviado.'], ['falha', 'Reserva para falhas', '%', 'Cobre peças que saem ruins.']].map(cp).join(''))}
+  ${parte('Impressora', 'Entra no preço como desgaste, para sobrar dinheiro na hora de trocar.', [['impressora', 'Preço da impressora', 'R$', 'O que foi pago, com frete.'], ['vida', 'Vida útil', 'h', 'Horas de uso até trocar.'], ['watts', 'Consumo', 'W', 'Média durante a impressão.']].map(cp).join(''))}
+  ${parte('Ganho e meta', 'Quanto você quer receber pelo seu trabalho.', [['hora', 'Sua hora de trabalho', 'R$', 'Só o trabalho manual, não a máquina.'], ['margem', 'Lucro sobre o preço', '%', 'Além da sua hora de trabalho.'], ['meta', 'Meta por mês', 'R$', 'Quanto você quer que sobre.'], ['fixo', 'Custos fixos por mês', 'R$', 'MEI, anúncios, internet.']].map(cp).join(''))}
+  ${parte('Taxas de venda', 'Quanto cada lugar desconta quando você vende. O cálculo de preço já soma isso sozinho.', `<div class="largo simula">${inp('v-preco', 'Simular uma venda de', venda, 'R$')}</div><div class="largo canaisv">${c.canais.map(canalV).join('')}</div>`)}
+  ${parte('Avisos', 'Quando o painel deve chamar sua atenção.', cp(['aviso', 'Filamento acabando', 'g', 'Mostra "comprar" abaixo desse peso.']))}
+  <div class="salvar" id="barra" hidden><p>Você tem mudanças não salvas.</p><div class="acoes"><button type="button" class="b vazado" data-a="descartar">Descartar</button><button class="b">Salvar ajustes</button></div></div></form>
+  ${temNuvem() ? `<section class="parte"><div class="sobre"><h2>Conta</h2><p>${nuvem.estado === 'falhou' ? 'Sem conexão agora. As mudanças estão guardadas neste aparelho e sobem depois.' : 'Seus dados ficam iguais em todos os aparelhos onde você entrar.'}</p></div><div class="bloco"><div class="acoes"><button class="b vazado" data-a="senha">Trocar senha</button><button class="b vazado" data-a="sair">Sair da conta</button></div></div></section>` : ''}
+  <section class="parte"><div class="sobre"><h2>Cópia de segurança</h2><p>${temNuvem() ? 'Um arquivo com tudo, para guardar onde quiser.' : 'Os dados ficam só neste navegador. Baixe uma cópia de vez em quando.'}</p></div><div class="bloco"><div class="acoes"><button class="b vazado" data-a="baixar">Baixar cópia</button><label class="b vazado">Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json" hidden></label></div></div></section>`;
 }
-function vEntrar() { return `<div class="porta"><section class="lado">${marca()}<p class="nomao">Wil<b>lab</b> Print</p><p>Painel de preços, pedidos e produção.</p></section><form id="fentrar" class="form"><h1>Entrar</h1><p>Use o e-mail e a senha que você recebeu.</p><label class="campo largo"><span>E-mail</span><span class="cx"><input type="email" id="e-mail" autocomplete="username" required></span></label><label class="campo largo"><span>Senha</span><span class="cx"><input type="password" id="e-senha" autocomplete="current-password" required><button type="button" class="olho" data-a="verSenha" data-alvo="e-senha">Mostrar</button></span></label><p class="ruim largo" id="e-erro" role="alert"></p><button class="b largo">Entrar</button></form></div>`; }
+function lerAjustes() {
+  const c = structuredClone(db.cfg), f = $('#fcfg');
+  for (const el of $$('[id^=a-]', f)) c[el.id.slice(2)] = Math.max(0, lerNumero(el.value));
+  for (const el of $$('[id^=t-]', f)) { const [, i, j, k] = el.id.split('-'); c.canais[i].faixas[j][k] = Math.max(0, lerNumero(el.value)); }
+  return c;
+}
+function pintarAjustes(abrir) {
+  if (abrir) for (const [id, v] of Object.entries(rascunho)) { const el = $('#' + id); if (el) el.value = v; }
+  venda = lerNumero($('#v-preco').value);
+  lerAjustes().canais.forEach((k, i) => { const t = taxa(venda, k); $(`#v-${i}`).innerHTML = venda > 0 ? (t ? `Desconta ${R(t)}, você recebe <b>${R(venda - t)}</b>` : `Sem taxa, você recebe <b>${R(venda)}</b>`) : 'Digite um valor acima'; });
+  const novo = Object.keys(rascunho).length > 0; $('#barra').hidden = !novo && db.cfg.feito; $('#barra p').textContent = novo ? 'Você tem mudanças não salvas.' : 'Confira os valores e salve para começar.'; $('[data-a=descartar]').hidden = !novo;
+}
+function vEntrar() { return `<div class="porta"><section class="lado">${marca()}<p class="nomao">Wil<b>lab</b> Print</p><p>Painel de preços, pedidos e produção.</p></section><form id="fentrar" class="form"><h1>Entrar</h1><p>Use o e-mail e a senha que você recebeu.</p><label class="campo largo"><span>E-mail</span><span class="cx"><input type="email" id="e-mail" autocomplete="username" required></span></label>${campoSenha('e-senha', 'Senha', 'current-password')}<p class="ruim largo" id="e-erro" role="alert"></p><button class="b largo">Entrar</button></form></div>`; }
 
 /* ---------- Janelas ---------- */
 const dlg = $('#janela'); $('.nome').insertAdjacentHTML('afterbegin', marca());
@@ -209,13 +233,23 @@ function exemplos() {
 const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
 function mostrar(anima) {
   const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava);
-  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima);
+  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') pintarAjustes(true);
   $('#tela').classList.toggle('anima', !!anima); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
 }
 function ir(t) { tela = t; mostrar(true); scrollTo(0, 0); }
 const A = {
-  verSenha(b) { const i = $('#' + b.dataset.alvo), v = i.type === 'password'; i.type = v ? 'text' : 'password'; b.textContent = v ? 'Ocultar' : 'Mostrar'; i.focus(); },
-  senha() { dlg.oninput = null; janela('Trocar senha', `<label class="campo largo"><span>Nova senha</span><span class="cx"><input type="password" id="s-nova" autocomplete="new-password" minlength="8" required><button type="button" class="olho" data-a="verSenha" data-alvo="s-nova">Mostrar</button></span><small>Use pelo menos 8 caracteres.</small></label>`, 'Trocar senha'); salvarJanela = async () => { const v = $('#s-nova').value; if (v.length < 8) return 'Use pelo menos 8 caracteres.'; try { await trocarSenha(v); toast('Senha trocada'); } catch (x) { return x.status === 422 ? 'Escolha uma senha diferente e mais forte.' : x.status ? 'Por segurança, saia da conta, entre de novo e repita a troca.' : 'Sem conexão. Tente de novo quando a internet voltar.'; } }; },
+  verSenha(b) { const i = $('#' + b.dataset.alvo), v = i.type === 'password', t = v ? 'Ocultar senha' : 'Mostrar senha'; i.type = v ? 'text' : 'password'; b.setAttribute('aria-pressed', v); b.setAttribute('aria-label', t); b.title = t; },
+  descartar() { rascunho = {}; mostrar(); toast('Mudanças descartadas'); },
+  senha() {
+    dlg.oninput = null; janela('Trocar senha', campoSenha('s-atual', 'Senha atual', 'current-password') + campoSenha('s-nova', 'Nova senha', 'new-password', 'Use pelo menos 8 caracteres.') + campoSenha('s-rep', 'Repita a nova senha', 'new-password'), 'Trocar senha');
+    salvarJanela = async () => {
+      const [a, n, r] = ['atual', 'nova', 'rep'].map((k) => $('#s-' + k).value), b = $('#janela .acoes .b');
+      if (n.length < 8) return 'A nova senha precisa ter pelo menos 8 caracteres.'; if (n !== r) return 'As duas senhas novas não são iguais.'; if (n === a) return 'A nova senha precisa ser diferente da atual.';
+      b.disabled = true; try { await trocarSenha(a, n); toast('Senha trocada'); }
+      catch (x) { return x.atual ? 'A senha atual não confere.' : x.status === 422 ? 'Escolha uma senha mais forte, com letras e números.' : x.status === 429 ? 'Muitas tentativas. Espere um minuto e tente de novo.' : x.status ? 'Não foi possível trocar agora. Tente de novo em instantes.' : 'Sem conexão. Tente de novo quando a internet voltar.'; }
+      finally { b.disabled = false; }
+    };
+  },
   ir: (b) => ir(b.dataset.t), fechar: () => dlg.close(), novoPedido: () => janelaPedido({}), editarPedido: (b) => janelaPedido(achar('pedidos', b.dataset.id)),
   avancar(b) { const o = achar('pedidos', b.dataset.id), s = ST[ST.indexOf(o.status) + 1]; if (s === 'Imprimindo' && !o.filId && vivos('filamentos').length) { janelaPedido(o); $('#p-status').value = s; $('#j-erro').textContent = 'Escolha o filamento para descontar do estoque.'; return; }
     const antes = { ...o }; salvar('pedidos', { ...o, status: s, entregueEm: s === 'Entregue' ? iso() : null }); mostrar(s === 'Entregue' && tela === 'hoje'); toast(s === 'Entregue' ? `Entregue. Mais ${R(ficaParaEle(o))} para você.` : `Agora: ${s.toLowerCase()}`, () => salvar('pedidos', antes)); },
@@ -230,17 +264,18 @@ const A = {
   apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) catalogo = null; if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
   todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
   baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
-  async sair() { if (await sair()) ir('hoje'); else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
+  async sair() { if (await sair()) { rascunho = {}; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
-document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } });
+document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } if (e.target.closest('#fcfg')) { if (/^[at]-/.test(e.target.id)) rascunho[e.target.id] = e.target.value; pintarAjustes(); } });
 document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const id = e.target.id;
-  if (id === 'fcfg') { const c = structuredClone(db.cfg); for (const el of $$('[id^=a-]', e.target)) c[el.id.slice(2)] = Math.max(0, lerNumero(el.value)); for (const el of $$('[id^=t-]', e.target)) { const [, i, j, k] = el.id.split('-'); c.canais[i].faixas[j][k] = Math.max(0, lerNumero(el.value)); } if (c.canais.some((x) => x.faixas.some((f) => f.pct + c.margem >= 95))) return toast('O lucro somado à comissão precisa ficar abaixo de 95%.'); c.feito = true; salvar('cfg', c); mostrar(); toast('Ajustes salvos'); }
+  if (id === 'fcfg') { const c = lerAjustes(); if (c.canais.some((x) => x.faixas.some((f) => f.pct + c.margem >= 95))) return toast('O lucro somado à comissão precisa ficar abaixo de 95%.'); c.feito = true; rascunho = {}; salvar('cfg', c); mostrar(); toast('Ajustes salvos'); }
   else if (id === 'fentrar') { const b = $('.b', e.target); b.disabled = true; b.textContent = 'Entrando'; try { await entrar($('#e-mail').value, $('#e-senha').value); await lerMaquina(); conferir(); ir('hoje'); } catch (x) { b.disabled = false; $('.b', e.target).textContent = 'Entrar'; $('#e-erro').textContent = x.status === 400 ? 'E-mail ou senha não conferem.' : 'Não foi possível conectar. Verifique a internet e tente de novo.'; } }
   else if (dlg.contains(e.target)) { const erro = await salvarJanela(); if (erro) $('#j-erro').textContent = erro; else { dlg.close(); mostrar(); } }
 });
+dlg.addEventListener('input', () => { $('#j-erro').textContent = ''; });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 aoMudar((mudou) => { if (!logado() || (mudou && !dlg.open && !document.activeElement?.matches('input,select'))) mostrar(); });
 addEventListener('online', sincronizar); document.addEventListener('visibilitychange', () => { if (!document.hidden) { sincronizar(); olhar(); } });

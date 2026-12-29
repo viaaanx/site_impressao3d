@@ -54,7 +54,12 @@ export async function entrar(email, password) {
   guardarSessao(await api('/auth/v1/token?grant_type=password', { method: 'POST', semToken: true, body: JSON.stringify({ email, password }) }));
   await sincronizar();
 }
-export async function trocarSenha(password) { await renovar(); await api('/auth/v1/user', { method: 'PUT', body: JSON.stringify({ password }) }); }
+export async function trocarSenha(atual, password) { // confere a senha atual entrando de novo com ela
+  await renovar(); const email = (await api('/auth/v1/user')).email;
+  try { guardarSessao(await api('/auth/v1/token?grant_type=password', { method: 'POST', semToken: true, body: JSON.stringify({ email, password: atual }) })); }
+  catch (e) { throw Object.assign(e, { atual: e.status === 400 }); }
+  await api('/auth/v1/user', { method: 'PUT', body: JSON.stringify({ password }) });
+}
 export async function sair() {
   await sincronizar(); if (nuvem.estado !== 'ok') return false;
   guardarSessao(null); Object.assign(db, vazio()); gravar(CHAVE, null); Object.assign(maquina, { estado: null, visto: null, lista: [] }); gravar(MAQ, null); return true;
