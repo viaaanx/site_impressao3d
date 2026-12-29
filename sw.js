@@ -1,4 +1,4 @@
-const C = 'willabprint-10', F = ['/', '/styles.css', '/config.js', '/app.js', '/calc.js', '/store.js', '/art.js', '/ler3mf.js', '/arquivos.js', '/agente.js', '/fonts/fredoka.woff2', '/fonts/rubik.woff2', '/icons/192.png', '/manifest.webmanifest'];
+const C = 'willabprint-11', F = ['/', '/styles.css', '/config.js', '/app.js', '/calc.js', '/store.js', '/art.js', '/ler3mf.js', '/arquivos.js', '/agente.js', '/fonts/fredoka.woff2', '/fonts/rubik.woff2', '/icons/192.png', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(F)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== C).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

@@ -289,7 +289,7 @@ function exemplos() {
 /* ---------- Navegação e eventos ---------- */
 const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
 function mostrar(anima) {
-  const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava);
+  const trava = temNuvem() && !logado(); document.body.classList.toggle('fora', trava); $('meta[name=theme-color]').content = trava ? '#143231' : '#E9EEEC';
   $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') { pintarAjustes(true); vistaImp = ''; pintarImpressora(); verAgente(); }
   $('#tela').classList.toggle('anima', !!anima); $('nav').style.setProperty('--i', Object.keys(T).indexOf(tela)); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
 }
