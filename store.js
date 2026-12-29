@@ -2,7 +2,7 @@ import { CFG_PADRAO, COLECOES, juntar } from './calc.js';
 const CHAVE = 'camada:dados', SESSAO = 'camada:sessao';
 const ler = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const gravar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
-const vazio = () => ({ cfg: structuredClone(CFG_PADRAO), pecas: [], filamentos: [], pedidos: [], vinculos: [] });
+const vazio = () => ({ cfg: structuredClone(CFG_PADRAO), pecas: [], filamentos: [], pedidos: [], vinculos: [], encaixes: [] });
 
 export const db = Object.assign(vazio(), ler(CHAVE) || {});
 db.cfg = { ...structuredClone(CFG_PADRAO), ...db.cfg };
@@ -45,7 +45,7 @@ export async function lerMaquina() {
   if (!temNuvem() || !sessao) return false;
   try {
     await renovar();
-    const [[m], lista] = await Promise.all([api('/rest/v1/impressora?select=estado,visto'), api('/rest/v1/impressoes?select=id,nome,inicio,fim,situacao,pct&order=inicio.desc&limit=200')]);
+    const [[m], lista] = await Promise.all([api('/rest/v1/impressora?select=estado,visto'), api('/rest/v1/impressoes?select=id,nome,inicio,fim,situacao,pct,uso&order=inicio.desc&limit=200')]);
     const antes = JSON.stringify(maquina); Object.assign(maquina, { estado: m?.estado || null, visto: m?.visto || null, lista }); gravar(MAQ, maquina);
     return antes !== JSON.stringify(maquina);
   } catch { return false; }

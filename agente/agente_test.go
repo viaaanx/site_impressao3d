@@ -81,3 +81,34 @@ func TestRoloTirado(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestRoloUsado(t *testing.T) {
+	rolos, v := map[int]Rolo{}, func(usa int, tem ...bool) []Vaga {
+		l := []Vaga{}
+		for i, x := range tem {
+			l = append(l, Vaga{Vaga: i + 1, Tem: x, Usando: usa == i+1})
+		}
+		return l
+	}
+	a := v(1, true, true)
+	if !marcarTrocas(rolos, obj{}, a) || a[0].Troca == "" || a[0].Troca == a[1].Troca {
+		t.Fatalf("%+v", a)
+	}
+	b := v(1, true, true)
+	if marcarTrocas(rolos, obj{}, b) || b[0].Troca != a[0].Troca {
+		t.Fatal("mesmo rolo mudou de código")
+	}
+	marcarTrocas(rolos, obj{}, v(0, false, true))
+	c := v(1, true, true)
+	if marcarTrocas(rolos, obj{}, c); c[0].Troca == a[0].Troca || c[1].Troca != a[1].Troca {
+		t.Fatal("rolo novo precisa de código novo")
+	}
+	i := &Impressao{Pct: 30}
+	somarUso(i, 0, a)
+	i.Pct = 100
+	a[0].Usando, a[1].Usando = false, true
+	somarUso(i, 30, a)
+	if len(i.Uso) != 2 || i.Uso[0].Pct != 30 || i.Uso[1].Pct != 70 {
+		t.Fatalf("%+v", i.Uso)
+	}
+}

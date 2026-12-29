@@ -10,7 +10,7 @@ export const CFG_PADRAO = {
     { nome: 'Mercado Livre', faixas: [{ ate: 78.99, pct: 14, fixo: 6.75 }, { ate: null, pct: 14, fixo: 16.15 }] },
   ],
 };
-export const COLECOES = ['pecas', 'filamentos', 'pedidos', 'vinculos'];
+export const COLECOES = ['pecas', 'filamentos', 'pedidos', 'vinculos', 'encaixes'];
 export const PARTES = [
   ['filamento', 'Filamento', '#2F6FDE'], ['energia', 'Energia', '#F5B81C'], ['desgaste', 'Desgaste da impressora', '#5E8A84'],
   ['falhas', 'Reserva para falhas', '#D8433B'], ['embalagem', 'Embalagem e extras', '#B98A56'], ['maoObra', 'Trabalho manual', '#7A4FBF'],
@@ -47,10 +47,10 @@ export function preco(custoTotal, canal, margem, redondo = true) {
   return null;
 }
 export const GASTOU = ['Imprimindo', 'Pronto', 'Entregue'];
-// maq = { vinculos, lista, estado }: impressões lidas da impressora e ligadas a pedidos.
+// maq = { vinculos, lista, estado, encaixes }: impressões lidas da impressora, ligadas a pedidos, e o rolo cadastrado de cada encaixe.
 const ligadas = (o, maq) => (maq?.vinculos || []).filter((v) => !v.del && v.pedidoId === o.id).map((v) => {
   const i = maq.lista.find((x) => x.id === v.id), agora = maq.estado?.id === v.id ? maq.estado : null;
-  return { pecas: v.pecas, ok: i?.situacao === 'terminou', pct: i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : n0(agora?.pct) };
+  return { pecas: v.pecas, uso: i?.uso || agora?.uso, ok: i?.situacao === 'terminou', pct: i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : n0(agora?.pct) };
 });
 export const feitas = (o, maq) => ligadas(o, maq).reduce((s, l) => s + (l.ok ? l.pecas : 0), 0);
 export function gasto(o, maq) {
@@ -59,9 +59,36 @@ export function gasto(o, maq) {
   if (o.status === 'Imprimindo' && l.length) return real;
   return l.length ? Math.max(real, (o.gPeca ?? o.gramas) * o.qtd) : o.gramas * o.qtd;
 }
-export function resta(fil, pedidos, maq) {
-  return fil.g - n0(fil.testes) - pedidos.filter((o) => o.filId === fil.id).reduce((s, o) => s + gasto(o, maq), 0);
+// Divide uma impressão entre os rolos que a impressora puxou: { filId: fração }. Sem essa leitura, vale o rolo informado no pedido.
+export function rateio(uso, maq, padrao) {
+  const l = uso || [], t = l.reduce((a, x) => a + n0(x.pct), 0), r = {};
+  for (const x of l) { const f = t ? n0(x.pct) / t : 1 / l.length, id = maq?.encaixes?.find((e) => !e.del && e.id === x.troca)?.filId || padrao || ''; r[id] = (r[id] || 0) + f; }
+  return l.length ? r : { [padrao || '']: 1 };
 }
+export const principal = (uso, maq, padrao) => Object.entries(rateio(uso, maq, padrao)).sort((a, b) => b[1] - a[1])[0][0];
+// Quantos gramas um pedido tirou de cada rolo.
+export function consumo(o, maq) {
+  const r = {}, soma = (uso, g) => { for (const [id, f] of Object.entries(rateio(uso, maq, o.filId))) r[id] = (r[id] || 0) + g * f; };
+  let falta = gasto(o, maq); if (!falta) return r; const l = ligadas(o, maq);
+  for (const x of l) { const g = ((o.gPeca ?? o.gramas) * x.pecas * x.pct) / 100; soma(x.uso, g); falta -= g; }
+  if (falta > 0) soma(l.flatMap((x) => x.uso || []), falta);
+  return r;
+}
+// Impressões sem pedido, com o peso informado.
+const avulsas = (id, maq) => (maq?.vinculos || []).filter((v) => !v.del && v.pedidoId === 'teste' && v.g > 0).reduce((s, v) => {
+  const i = maq.lista.find((x) => x.id === v.id), a = maq.estado?.id === v.id ? maq.estado : null, pct = i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : a ? n0(a.pct) : 100;
+  return s + ((v.g * pct) / 100) * (rateio(i?.uso || a?.uso || v.uso, maq, '')[id] || 0);
+}, 0);
+export function resta(fil, pedidos, maq) {
+  return fil.g - n0(fil.testes) - avulsas(fil.id, maq) - pedidos.reduce((s, o) => s + (consumo(o, maq)[fil.id] || 0), 0);
+}
+// Rolo cadastrado que combina com a cor lida pela impressora, só quando não há dúvida.
+export function roloPelaCor(cor, fils) {
+  const n = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) : null), a = n(cor); if (!a) return null;
+  const l = fils.map((f) => [f, n(f.cor)]).filter(([, b]) => b).map(([f, b]) => [f, Math.hypot(...a.map((x, k) => x - b[k]))]).sort((x, y) => x[1] - y[1]);
+  return l.length && l[0][1] < 70 && (l.length < 2 || l[1][1] - l[0][1] > 25) ? l[0][0] : null;
+}
+export const pecaDaImpressao = (nome, pecas) => { const n = limpo(nome), l = n ? pecas.filter((p) => limpo(p.nome) === n || (p.arq && limpo(p.arq.nome) === n)) : []; return l.length === 1 ? l[0] : null; };
 const limpo = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\.(gcode|3mf|stl)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 // Só liga sozinho quando um único pedido aberto combina com o nome da impressão.
 export function pedidoDaImpressao(nome, abertos, pecas) {

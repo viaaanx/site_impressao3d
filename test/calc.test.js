@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber } from '../calc.js';
+import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber, consumo, rateio, roloPelaCor } from '../calc.js';
 const p = { g: 80, h: 4, m: 0, qtd: 1, manual: 10, extras: 0 };
 test('custo e preços iguais aos da planilha', () => { const t = custo(p, c).total; assert.ok(Math.abs(t - 18.2016) < 1e-9); assert.deepEqual(c.canais.map((k) => preco(t, k, 20)), [22.9, 37.9, 37.9]); assert.deepEqual(c.canais.map((k) => preco(t, k, 0, false)), [18.21, 28.38, 29.02]); });
 test('taxa muda na faixa certa', () => { assert.equal(taxa(79.99, c.canais[1]), 20.5); assert.equal(taxa(80, c.canais[1]), 27.2); });
@@ -16,3 +16,15 @@ test('impressões ligadas contam peças e só o filamento usado', () => {
 });
 test('liga a impressão só quando não há dúvida', () => { const a = { id: 1, nome: 'Chaveiro João', pecaId: 'p' }; assert.equal(pedidoDaImpressao('chaveiro_joao.gcode.3mf', [a], []), a); assert.equal(pedidoDaImpressao('chaveiro joao', [a, { ...a, id: 2 }], []), null); assert.equal(pedidoDaImpressao('v3 final', [a], [{ id: 'p', arq: { nome: 'V3-final.3mf' } }]), a); });
 test('a receber conta só venda direta em aberto', () => { const o = { preco: 45, qtd: 2, canal: 'Direto', status: 'Pronto' }; assert.equal(aReceber(o, c), 90); assert.equal(aReceber({ ...o, pago: 40.1 }, c), 49.9); assert.equal(aReceber({ ...o, pago: 200 }, c), 0); assert.equal(aReceber({ ...o, canal: 'Shopee' }, c), 0); assert.equal(aReceber({ ...o, status: 'Entregue' }, c), 0); assert.equal(aReceber({ ...o, status: 'Entregue', pago: 0 }, c), 90); assert.equal(aReceber({ ...o, status: 'Cancelado' }, c), 0); });
+test('desconta do rolo que a impressora usou, não do que está no pedido', () => {
+  const o = { id: 'o', status: 'Imprimindo', filId: 'azul', gramas: 11, gPeca: 10, qtd: 4 }, enc = [{ id: 't1', filId: 'laranja' }, { id: 't2', filId: 'branco' }], fil = (id) => ({ id, g: 1000 });
+  const m = (uso, pct = 100) => ({ vinculos: [{ id: 'i', pedidoId: 'o', pecas: 4 }], lista: [{ id: 'i', situacao: pct === 100 ? 'terminou' : 'parou', pct, uso }], encaixes: enc });
+  assert.deepEqual(consumo(o, m([{ troca: 't1', pct: 100 }])), { laranja: 40 });
+  assert.equal(resta(fil('azul'), [o], m([{ troca: 't1', pct: 100 }])), 1000); assert.equal(resta(fil('laranja'), [o], m([{ troca: 't1', pct: 100 }])), 960);
+  assert.deepEqual(consumo(o, m([{ troca: 't1', pct: 25 }, { troca: 't2', pct: 75 }])), { laranja: 10, branco: 30 });
+  assert.deepEqual(consumo(o, m([{ troca: 'novo', pct: 100 }])), { azul: 40 }); assert.deepEqual(consumo(o, m(null)), { azul: 40 });
+  assert.deepEqual(consumo(o, m([{ troca: 't1', pct: 50 }], 50)), { laranja: 20 });
+  assert.deepEqual(consumo({ ...o, status: 'Pronto', qtd: 5 }, m([{ troca: 't1', pct: 100 }])), { laranja: 50 });
+  const t = { ...m([{ troca: 't1', pct: 100 }]), vinculos: [{ id: 'i', pedidoId: 'teste', g: 23 }] }; assert.equal(resta(fil('laranja'), [], t), 977); assert.equal(resta(fil('azul'), [], t), 1000);
+});
+test('acha o rolo pela cor só quando não há dúvida', () => { const f = [{ id: 1, cor: '#F2F2EC' }, { id: 2, cor: '#1C1C1C' }, { id: 3, cor: '#F2541B' }]; assert.equal(roloPelaCor('#FFFFFF', f).id, 1); assert.equal(roloPelaCor('#00AE42', f), null); assert.equal(roloPelaCor('#FFFFFF', [...f, { id: 4, cor: '#F0F4F4' }]), null); assert.equal(roloPelaCor('', f), null); });

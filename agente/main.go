@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-var versao = 3
+var versao = 4
 
 var versaoTeste string // só nos testes, com -ldflags -X
 const painel = "https://willabprint.vercel.app"
@@ -46,6 +46,7 @@ type Config struct {
 	IP, Serie, Codigo, URL, Chave, Renovacao, UID string
 	Pendentes                                     []Impressao
 	Atual                                         *Impressao
+	Rolos                                         map[int]Rolo
 }
 type Agente struct {
 	sync.Mutex
@@ -133,16 +134,28 @@ func (a *Agente) receber(p obj) {
 		return
 	}
 	r, tarefa := resumir(a.estado), texto(a.estado["subtask_id"])
+	if a.cfg.Rolos == nil {
+		a.cfg.Rolos = map[int]Rolo{}
+	}
+	trocou := marcarTrocas(a.cfg.Rolos, a.estado, r.Ams)
 	if tarefa == "" {
 		tarefa = texto(a.estado["task_id"])
 	}
 	antes, _ := json.Marshal(a.cfg.Atual)
 	atual, fim := acompanhar(a.cfg.Atual, r, tarefa, time.Now())
+	if atual != nil {
+		pct := 0.0
+		if a.cfg.Atual != nil && a.cfg.Atual.ID == atual.ID {
+			pct = a.cfg.Atual.Pct
+		}
+		atual.Uso = append([]Uso(nil), atual.Uso...) // a anterior ainda é comparada abaixo
+		somarUso(atual, pct, r.Ams)
+	}
 	a.cfg.Atual = atual
 	if fim != nil {
 		a.cfg.Pendentes = append(a.cfg.Pendentes, *fim)
 	}
-	if agora, _ := json.Marshal(atual); fim != nil || !bytes.Equal(antes, agora) {
+	if agora, _ := json.Marshal(atual); fim != nil || trocou || !bytes.Equal(antes, agora) {
 		a.gravar()
 	}
 }
@@ -309,7 +322,7 @@ func (a *Agente) enviar() {
 		}
 		i, c, t := a.cfg.Pendentes[0], a.cfg, a.token
 		a.Unlock()
-		if err = a.chamar(c, "/rest/v1/impressoes", obj{"user_id": c.UID, "id": i.ID, "nome": i.Nome, "inicio": i.Inicio, "fim": i.Fim, "situacao": i.Situacao, "pct": i.Pct}, nil, t); err == nil {
+		if err = a.chamar(c, "/rest/v1/impressoes", obj{"user_id": c.UID, "id": i.ID, "nome": i.Nome, "inicio": i.Inicio, "fim": i.Fim, "situacao": i.Situacao, "pct": i.Pct, "uso": i.Uso}, nil, t); err == nil {
 			a.Lock()
 			a.cfg.Pendentes = a.cfg.Pendentes[1:]
 			a.gravar()
@@ -319,9 +332,15 @@ func (a *Agente) enviar() {
 	if err == nil {
 		a.Lock()
 		r := resumir(a.estado)
+		for i := range r.Ams {
+			if r.Ams[i].Tem {
+				r.Ams[i].Troca = a.cfg.Rolos[r.Ams[i].Vaga].ID
+			}
+		}
 		if a.cfg.Atual != nil {
 			id := a.cfg.Atual.ID
 			r.ID = &id
+			r.Uso = a.cfg.Atual.Uso
 		}
 		c, t := a.cfg, a.token
 		b, _ := json.Marshal(r)

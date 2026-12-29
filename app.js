@@ -1,4 +1,4 @@
-import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, pedidoDaImpressao, aReceber } from './calc.js';
+import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, pedidoDaImpressao, aReceber, rateio, principal, roloPelaCor, pecaDaImpressao } from './calc.js';
 import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina, trocarSenha, sessaoDoAgente, pedirSenha, criarSenha } from './store.js';
 import { ler3mf } from './ler3mf.js';
 import { guardar, pegar, enviar, local } from './arquivos.js';
@@ -21,7 +21,7 @@ const ACAO = { 'Na fila': 'Começar a imprimir', Imprimindo: 'Terminou', Pronto:
 let tela = 'hoje', canal = 0, todos = false, catalogo = null;
 let calc = { nome: '', g: 80, h: 4, m: 0, qtd: 1, manual: 10, extras: 0, cobrar: 0, lote: 1, junto: true };
 let blob = null; // arquivo .3mf aberto e ainda não guardado
-const maq = () => ({ vinculos: vivos('vinculos'), lista: maquina.lista, estado: maquina.estado });
+const maq = () => ({ vinculos: vivos('vinculos'), lista: maquina.lista, estado: maquina.estado, encaixes: vivos('encaixes') });
 const hora = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 /* ---------- Hoje ---------- */
@@ -47,30 +47,43 @@ const abertosParaLigar = () => vivos('pedidos').filter((o) => ['Na fila', 'Impri
 function escolha(id) {
   const v = vivos('vinculos').find((x) => x.id === id), l = abertosParaLigar(), at = v && achar('pedidos', v.pedidoId);
   if (at && !l.includes(at)) l.unshift(at);
-  return `<label class="campo"><span>Esta impressão é de qual pedido?</span><span class="cx"><select data-liga="${E(id)}">${opc([['', 'Escolher'], ...l.map((o) => [o.id, `${o.qtd > 1 ? `${o.qtd}x ` : ''}${o.nome}${o.cliente ? `, ${o.cliente}` : ''}`]), ['teste', 'Teste ou uso próprio']], v?.pedidoId || '')}</select></span></label>`;
+  return `<label class="campo"><span>Esta impressão é de qual pedido?</span><span class="cx"><select data-liga="${E(id)}">${opc([['', 'Escolher'], ...l.map((o) => [o.id, `${o.qtd > 1 ? `${o.qtd}x ` : ''}${o.nome}${o.cliente ? `, ${o.cliente}` : ''}`]), ['teste', 'Teste ou uso próprio']], v?.pedidoId || '')}</select></span></label>${v?.pedidoId === 'teste' ? `<label class="campo"><span>Peso da impressão</span><span class="cx"><input data-peso="${E(id)}" inputmode="decimal" autocomplete="off" value="${v.g > 0 ? campoN(v.g) : ''}" placeholder="0"><em>g</em></span><small>O Bambu Studio mostra depois de fatiar. Desconta do rolo usado.</small></label>` : ''}`;
+}
+// Qual rolo cadastrado está na vaga. t.troca muda a cada rolo encaixado, então a escolha vale até alguém trocar.
+const encaixado = (t) => { const e = t?.troca && vivos('encaixes').find((x) => x.id === t.troca), f = e && achar('filamentos', e.filId); return f && !f.del ? f : null; };
+function escolhaRolo(t) {
+  const f = encaixado(t), e = f && achar('encaixes', t.troca);
+  return `<label class="campo"><span>Rolo da vaga ${t.vaga}</span><span class="cx"><select data-vaga="${E(t.troca)}">${opc([['', 'Escolher'], ...vivos('filamentos').map((x) => [x.id, x.nome])], f?.id || '')}</select></span>${e?.auto ? '<small>Escolhido pela cor. Confira.</small>' : ''}</label>`;
 }
 function ligar(id, pedidoId) {
-  const v = achar('vinculos', id);
+  const v = achar('vinculos', id), im = maquina.lista.find((x) => x.id === id) || (maquina.estado?.id === id ? maquina.estado : null);
+  if (pedidoId === 'teste') { salvar('vinculos', { id, pedidoId, pecas: 0, g: pecaDaImpressao(im?.nome, vivos('pecas'))?.g || null, uso: im?.uso || null, del: false }); return; }
   if (!pedidoId) { if (v) salvar('vinculos', { ...v, del: true }); return; }
   const o = achar('pedidos', pedidoId), falta = o ? Math.max(1, o.qtd - feitas(o, maq())) : 1;
   salvar('vinculos', { id, pedidoId, pecas: Math.min(o?.porMesa || 1, falta), del: false });
   if (o?.status === 'Na fila') salvar('pedidos', { ...o, status: 'Imprimindo' });
 }
 function conferir() {
+  const fils = vivos('filamentos'), vistos = [...(maquina.estado?.ams || []).filter((t) => t.tem), ...(maquina.estado?.uso || []), ...maquina.lista.slice(0, 30).flatMap((i) => i.uso || [])];
+  for (const t of vistos) if (t.troca && !db.encaixes.some((e) => e.id === t.troca)) { const f = roloPelaCor(t.cor, fils); if (f) salvar('encaixes', { id: t.troca, filId: f.id, auto: true }); }
   const e = maquina.estado, jaVi = (id) => db.vinculos.some((v) => v.id === id);
   for (const i of [...(e?.id ? [e] : []), ...maquina.lista.filter((x) => Date.now() - new Date(x.inicio) < 2 * 864e5)]) if (!jaVi(i.id)) { const o = pedidoDaImpressao(i.nome, abertosParaLigar(), vivos('pecas')); if (o) ligar(i.id, o.id); }
+  for (const v of vivos('vinculos')) { // o pedido passa a mostrar o rolo que a impressora usou de verdade
+    const o = achar('pedidos', v.pedidoId), i = e?.id === v.id ? e : maquina.lista.find((x) => x.id === v.id); if (!o || o.del || o.status !== 'Imprimindo' || !i?.uso?.length) continue;
+    const f = principal(i.uso, maq(), o.filId); if (f && f !== o.filId) salvar('pedidos', { ...o, filId: f });
+  }
   for (const o of vivos('pedidos')) if (o.status === 'Imprimindo' && feitas(o, maq()) >= o.qtd) { salvar('pedidos', { ...o, status: 'Pronto' }); toast(`${o.nome} ficou pronto`); }
 }
 function vMaquina() {
-  const e = maquina.estado, soltas = maquina.lista.filter((i) => i.situacao === 'terminou' && Date.now() - new Date(i.fim) < 7 * 864e5 && !db.vinculos.some((v) => v.id === i.id && !v.del)).slice(0, 3);
+  const e = maquina.estado, soltas = maquina.lista.filter((i) => i.situacao === 'terminou' && Date.now() - new Date(i.fim) < 7 * 864e5 && !db.vinculos.some((v) => v.id === i.id && !v.del && (v.pedidoId !== 'teste' || v.g != null))).slice(0, 3);
   const sol = soltas.length ? `<section class="bloco"><h2>Impressões sem pedido</h2>${soltas.map((i) => `<div class="solta"><p><b>${E(i.nome)}</b><br>Terminou em ${dataBR(iso(new Date(i.fim)))}, às ${hora(new Date(i.fim))}</p>${escolha(i.id)}</div>`).join('')}</section>` : '';
   if (!e) return sol;
   const mudo = Date.now() - new Date(maquina.visto) > 3 * 6e4, rod = ['imprimindo', 'pausada', 'preparando'].includes(e.situacao), ult = maquina.lista[0];
   if (mudo) return `<p class="faixa">Sem sinal da impressora desde ${dataBR(iso(new Date(maquina.visto)))}, às ${hora(new Date(maquina.visto))}. Confira se o computador de casa está ligado.</p>${sol}`;
   if (!rod) return `<section class="bloco"><h2>Impressora livre</h2><p>${ult?.situacao === 'parou' && Date.now() - new Date(ult.fim) < 864e5 ? `A última impressão, ${E(ult.nome)}, parou em ${N(ult.pct)}%. Confira a mesa antes de repetir.` : 'Dá para começar o próximo pedido da fila.'}</p></section>${sol}`;
-  const v = vivos('vinculos').find((x) => x.id === e.id), o = v && achar('pedidos', v.pedidoId), cor = achar('filamentos', o?.filId)?.cor || e.cor || '#2F6FDE', k = Math.max(1, Math.round((e.pct / 100) * 28));
+  const v = vivos('vinculos').find((x) => x.id === e.id), o = v && achar('pedidos', v.pedidoId), usa = (e.ams || []).find((t) => t.usando && t.troca), cor = encaixado(usa)?.cor || achar('filamentos', o?.filId)?.cor || e.cor || '#2F6FDE', k = Math.max(1, Math.round((e.pct / 100) * 28));
   return `<section class="bloco agora"><div class="peca">${objeto('vaso', Array(k).fill(cor), 28, { rotulo: `${N(e.pct)}% impresso` })}</div><div class="info"><h2>${{ imprimindo: 'Imprimindo agora', pausada: 'Impressão pausada', preparando: 'Preparando a impressão' }[e.situacao]}</h2><p class="preco">${N(e.pct)}%</p><p><b>${E(e.nome || 'Sem nome')}</b></p>
-    <p>${e.minutos > 0 ? `Termina às ${hora(new Date(Date.now() + e.minutos * 6e4))}, faltam ${tempo(e.minutos / 60)}` : ''}${e.camadas ? `${e.minutos > 0 ? '. ' : ''}Camada ${N(e.camada)} de ${N(e.camadas)}` : ''}</p>${e.situacao === 'pausada' || e.erro ? '<p class="ruim">A impressora pediu atenção. Veja a mensagem na tela dela.</p>' : ''}${escolha(e.id)}</div></section>${sol}`;
+    <p>${e.minutos > 0 ? `Termina às ${hora(new Date(Date.now() + e.minutos * 6e4))}, faltam ${tempo(e.minutos / 60)}` : ''}${e.camadas ? `${e.minutos > 0 ? '. ' : ''}Camada ${N(e.camada)} de ${N(e.camadas)}` : ''}</p>${e.situacao === 'pausada' || e.erro ? '<p class="ruim">A impressora pediu atenção. Veja a mensagem na tela dela.</p>' : ''}${encaixado(usa) ? `<p>Usando ${E(encaixado(usa).nome)}, da vaga ${usa.vaga}.</p>` : ''}${escolha(e.id)}${usa && !encaixado(usa) && vivos('filamentos').length ? escolhaRolo(usa) : ''}</div></section>${sol}`;
 }
 function vHoje() {
   const c = db.cfg, ped = vivos('pedidos'), m = mes(ped, iso().slice(0, 7), c), n = 24, fr = c.meta > 0 ? Math.max(0, Math.min(1, m.fica / c.meta)) : 0;
@@ -131,9 +144,9 @@ function vPedidos() {
 /* ---------- Estoque ---------- */
 function vEstoque() {
   const ped = vivos('pedidos'), f = vivos('filamentos');
-  return `<div class="cab"><div><h1>Filamentos</h1><p>Cada pedido que começa a imprimir desconta do carretel.</p></div><button class="b" data-a="novoFil">Novo filamento</button></div>
+  return `<div class="cab"><div><h1>Filamentos</h1><p>O que é impresso desconta do rolo que está na impressora.</p></div><button class="b" data-a="novoFil">Novo filamento</button></div>
   ${f.length ? `<ul class="estante">${f.map((x) => { const r = resta(x, ped, maq()), b = r < db.cfg.aviso; return `<li><button data-a="editarFil" data-id="${x.id}">${carretel(E(x.cor), r / Math.max(1000, x.ultimo || 1000))}<b>${E(x.nome)}</b><span class="${b ? 'ruim' : ''}">${N(Math.max(0, r))} g${b ? ', comprar' : ''}</span></button><button class="b menor vazado" data-a="comprar" data-id="${x.id}">Comprei mais</button></li>`; }).join('')}</ul>` : '<section class="bloco"><p>Cadastre o primeiro rolo para o site avisar quando estiver acabando.</p></section>'}
-  ${maquina.estado?.ams?.length ? `<section class="bloco"><h2>Encaixados na impressora</h2><ul class="ams">${maquina.estado.ams.map((t) => `<li><i class="bola" style="background:${E(t.cor || 'transparent')}"></i><span><b>${t.vaga}${t.usando ? ', em uso' : ''}</b><br>${rolo(t)}${t.resta >= 0 ? `, cerca de ${N(t.resta)}%` : ''}</span></li>`).join('')}</ul>${semTipo(maquina.estado.ams)}</section>` : ''}`;
+  ${maquina.estado?.ams?.length ? `<section class="bloco"><h2>Encaixados na impressora</h2>${f.length && maquina.estado.ams.some((t) => t.troca) ? '<p class="nota">Diga qual rolo está em cada vaga. Vale até alguém trocar o rolo.</p>' : ''}<ul class="ams">${maquina.estado.ams.map((t) => `<li><i class="bola" style="background:${E(encaixado(t)?.cor || t.cor || 'transparent')}"></i><span><b>${t.vaga}${t.usando ? ', em uso' : ''}</b><br>${rolo(t)}${t.resta >= 0 ? `, cerca de ${N(t.resta)}%` : ''}</span>${t.troca && f.length ? escolhaRolo(t) : ''}</li>`).join('')}</ul>${semTipo(maquina.estado.ams)}</section>` : ''}`;
 }
 /* ---------- Ajustes ---------- */
 const olho = (alvo) => `<button type="button" class="olho" data-a="verSenha" data-alvo="${alvo}" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="M4 20 20 4"/></svg></button>`;
@@ -368,12 +381,14 @@ const A = {
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
 document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } if (e.target.closest('#fcfg')) { if (/^[at]-/.test(e.target.id)) rascunho[e.target.id] = e.target.value; pintarAjustes(); } });
-document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
+document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.dataset.vaga) { const id = e.target.dataset.vaga, v = e.target.value; salvar('encaixes', { ...(achar('encaixes', id) || {}), id, filId: v, auto: false, del: false }); e.target.blur(); conferir(); mostrar(); toast(v ? `Vaga com ${achar('filamentos', v).nome}` : 'Vaga sem rolo definido'); return; }
+  if (e.target.dataset.peso) { const v = achar('vinculos', e.target.dataset.peso), g = Math.max(0, lerNumero(e.target.value)), i = maquina.lista.find((x) => x.id === v.id) || maquina.estado, us = rateio(i?.uso || v.uso, maq(), ''), n = Object.keys(us).map((k) => achar('filamentos', k)?.nome).filter(Boolean).join(' e '); salvar('vinculos', { ...v, g, uso: i?.uso || v.uso || null }); e.target.blur(); mostrar(); toast(!g ? 'Sem desconto do estoque' : n ? `Desconta de ${n}` : 'Peso guardado. Falta dizer em Filamentos qual rolo está na vaga.'); return; }
+  if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const id = e.target.id;
   if (id === 'fcfg') { const c = lerAjustes(); if (c.canais.some((x) => x.faixas.some((f) => f.pct + c.margem >= 95))) return toast('O lucro somado à comissão precisa ficar abaixo de 95%.'); c.feito = true; rascunho = {}; salvar('cfg', c); mostrar(); toast('Ajustes salvos'); }
   else if (id === 'fentrar') await enviarPorta(e.target);
-  else if (dlg.contains(e.target)) { const erro = await salvarJanela(); if (erro) $('#j-erro').textContent = erro; else { dlg.close(); mostrar(); } }
+  else if (dlg.contains(e.target)) { const erro = await salvarJanela(); if (erro) $('#j-erro').textContent = erro; else { dlg.close(); if (tela === 'estoque') conferir(); mostrar(); } }
 });
 dlg.addEventListener('input', () => { $('#j-erro').textContent = ''; });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });

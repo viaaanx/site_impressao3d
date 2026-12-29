@@ -1,6 +1,6 @@
 // Conversa com o agente da impressora, um programa que roda no PC de casa e só atende neste mesmo computador.
 const URL_AGENTE = window.AGENTE || 'http://127.0.0.1:47615';
-export const VERSAO = 3;
+export const VERSAO = 4;
 export const noPC = () => /Windows/.test(navigator.userAgent) || !!window.AGENTE;
 // 'granted', 'prompt' ou 'denied'. Navegadores sem essa permissão devolvem 'granted'.
 export async function permissao() {

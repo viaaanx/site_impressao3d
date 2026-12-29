@@ -114,7 +114,20 @@ type Vaga struct {
 	Cor    string  `json:"cor"`
 	Resta  float64 `json:"resta"`
 	Usando bool    `json:"usando"`
+	Troca  string  `json:"troca,omitempty"` // muda a cada rolo encaixado
 }
+
+// Uso é a parte da impressão, em pontos de porcentagem, feita com cada rolo.
+type Uso struct {
+	Vaga  int     `json:"vaga"`
+	Troca string  `json:"troca"`
+	Tipo  string  `json:"tipo"`
+	Cor   string  `json:"cor"`
+	Pct   float64 `json:"pct"`
+}
+
+// Rolo identifica o que está encaixado em uma vaga.
+type Rolo struct{ ID, Etiqueta string }
 type Resumo struct {
 	ID       *string `json:"id"`
 	Situacao string  `json:"situacao"`
@@ -126,6 +139,7 @@ type Resumo struct {
 	Erro     float64 `json:"erro"`
 	Cor      string  `json:"cor"`
 	Ams      []Vaga  `json:"ams"`
+	Uso      []Uso   `json:"uso,omitempty"`
 }
 
 var situacoes = map[string]string{"RUNNING": "imprimindo", "PAUSE": "pausada", "PREPARE": "preparando", "SLICING": "preparando", "FINISH": "terminou", "FAILED": "parou", "IDLE": "livre"}
@@ -185,6 +199,7 @@ type Impressao struct {
 	Fim      string  `json:"fim,omitempty"`
 	Situacao string  `json:"situacao,omitempty"`
 	Pct      float64 `json:"pct"`
+	Uso      []Uso   `json:"uso,omitempty"`
 }
 
 func rodando(s string) bool   { return s == "imprimindo" || s == "pausada" || s == "preparando" }

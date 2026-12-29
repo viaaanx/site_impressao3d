@@ -12,6 +12,7 @@ create table if not exists public.impressoes (
   id text not null, nome text, inicio timestamptz not null, fim timestamptz, situacao text, pct int,
   primary key (user_id, id)
 );
+alter table public.impressoes add column if not exists uso jsonb; -- quanto cada rolo participou
 do $$ declare t text; begin
   foreach t in array array['dados', 'impressora', 'impressoes'] loop
     execute format('alter table public.%I enable row level security', t);
