@@ -1,7 +1,7 @@
-const C = 'willabprint-9', F = ['/', '/styles.css', '/config.js', '/app.js', '/calc.js', '/store.js', '/art.js', '/ler3mf.js', '/arquivos.js', '/fonts/fredoka.woff2', '/fonts/rubik.woff2', '/icons/192.png', '/manifest.webmanifest'];
+const C = 'willabprint-10', F = ['/', '/styles.css', '/config.js', '/app.js', '/calc.js', '/store.js', '/art.js', '/ler3mf.js', '/arquivos.js', '/agente.js', '/fonts/fredoka.woff2', '/fonts/rubik.woff2', '/icons/192.png', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(F)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== C).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || e.request.url.includes('/baixar/')) return;
   e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const k = r.clone(); caches.open(C).then((c) => c.put(e.request, k)); } return r; }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || (e.request.mode === 'navigate' ? caches.match('/') : Response.error()))));
 });

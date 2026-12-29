@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao } from '../calc.js';
+import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber } from '../calc.js';
 const p = { g: 80, h: 4, m: 0, qtd: 1, manual: 10, extras: 0 };
 test('custo e preços iguais aos da planilha', () => { const t = custo(p, c).total; assert.ok(Math.abs(t - 18.2016) < 1e-9); assert.deepEqual(c.canais.map((k) => preco(t, k, 20)), [22.9, 37.9, 37.9]); assert.deepEqual(c.canais.map((k) => preco(t, k, 0, false)), [18.21, 28.38, 29.02]); });
 test('taxa muda na faixa certa', () => { assert.equal(taxa(79.99, c.canais[1]), 20.5); assert.equal(taxa(80, c.canais[1]), 27.2); });
@@ -15,3 +15,4 @@ test('impressões ligadas contam peças e só o filamento usado', () => {
   assert.equal(feitas(o, m), 6); assert.equal(resta({ id: 'f', g: 1000 }, [o], m), 904); assert.equal(resta({ id: 'f', g: 1000 }, [{ ...o, status: 'Entregue' }], m), 500);
 });
 test('liga a impressão só quando não há dúvida', () => { const a = { id: 1, nome: 'Chaveiro João', pecaId: 'p' }; assert.equal(pedidoDaImpressao('chaveiro_joao.gcode.3mf', [a], []), a); assert.equal(pedidoDaImpressao('chaveiro joao', [a, { ...a, id: 2 }], []), null); assert.equal(pedidoDaImpressao('v3 final', [a], [{ id: 'p', arq: { nome: 'V3-final.3mf' } }]), a); });
+test('a receber conta só venda direta em aberto', () => { const o = { preco: 45, qtd: 2, canal: 'Direto', status: 'Pronto' }; assert.equal(aReceber(o, c), 90); assert.equal(aReceber({ ...o, pago: 40.1 }, c), 49.9); assert.equal(aReceber({ ...o, pago: 200 }, c), 0); assert.equal(aReceber({ ...o, canal: 'Shopee' }, c), 0); assert.equal(aReceber({ ...o, status: 'Entregue' }, c), 0); assert.equal(aReceber({ ...o, status: 'Entregue', pago: 0 }, c), 90); assert.equal(aReceber({ ...o, status: 'Cancelado' }, c), 0); });

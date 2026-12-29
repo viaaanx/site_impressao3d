@@ -100,3 +100,10 @@ export function juntar(a, b) {
   }
   return out;
 }
+
+// Quanto o cliente ainda deve. Nos marketplaces o pagamento passa pela plataforma, então não entra aqui.
+export function aReceber(o, cfg) {
+  if (o.status === 'Cancelado' || o.canal !== cfg.canais[0].nome) return 0;
+  if (o.pago == null && o.status === 'Entregue') return 0; // pedidos antigos, de antes deste controle
+  return Math.max(0, Math.round((o.preco * o.qtd - n0(o.pago)) * 100) / 100);
+}

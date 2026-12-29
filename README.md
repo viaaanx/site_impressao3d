@@ -21,19 +21,16 @@ O site passa a pedir login. Use a mesma conta em todos os aparelhos. Se dois edi
 
 ## Ligar a impressora (Bambu Lab A1)
 
-A pasta `ponte` roda em um computador na mesma rede da impressora. Ela só lê: não inicia nem cancela impressões, e a A1 continua com a nuvem e o Bambu Handy.
+No painel, em Ajustes, Impressora, baixe o agente no computador com Windows que fica em casa e siga os passos. Ele só lê: não inicia nem cancela impressões, e a A1 continua com a nuvem e o Bambu Handy.
 
-1. Instale o Node.js LTS nesse computador e copie a pasta do projeto para ele.
-2. Pegue na tela da impressora o IP, o número de série e o código de acesso.
-3. Rode `1-configurar.bat`. Dá para pular a parte do Supabase e fazer depois.
-4. Rode `2-testar.bat`. Se aparecer "FUNCIONOU", a leitura está liberada.
-5. Com o Supabase conectado, rode `4-iniciar-com-windows.bat`.
+- Acha a impressora sozinho na rede e acompanha se o roteador trocar o IP.
+- Abre junto com o Windows e evita que o PC suspenda durante a impressão.
+- O código de acesso e a sessão ficam só em `%LOCALAPPDATA%\AgenteImpressora`. O painel fala com ele por `127.0.0.1`.
+- Só aceita pedidos do endereço em `painel`, no `agente/main.go`. Se o endereço do site mudar, atualize e gere de novo.
 
-No Linux ou Raspberry Pi: `npm install`, `node ponte.js configurar`, `node ponte.js testar` e `node ponte.js`.
+Para gerar o executável: `cd agente && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../baixar/AgenteImpressora.exe .`
 
-O código de acesso e a chave de sessão ficam só em `ponte/config.local.json`. Não envie esse arquivo para o GitHub. Reserve um IP fixo para a impressora no roteador, para a ponte não perder o endereço.
-
-O computador não pode entrar em suspensão durante a impressão. O que aconteceu com a ponte desligada só aparece se a impressão ainda estiver em andamento, ou recém-terminada, quando ela voltar.
+Ao mudar o agente, aumente `versao` no `main.go` e `VERSAO` no `agente.js`: o painel avisa para baixar de novo.
 
 Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da impressora e o espaço dos arquivos.
 
@@ -41,6 +38,8 @@ Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da i
 
 - `ler3mf.js`: lê peso, tempo e foto do arquivo fatiado
 - `arquivos.js`: guarda os `.3mf`
+- `agente.js`: conversa com o agente da impressora
+- `agente/`: código do agente, em Go
 
 - `calc.js`: contas de custo, preço, taxas e estoque
 - `store.js`: dados locais e sincronização

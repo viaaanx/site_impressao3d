@@ -38,7 +38,7 @@ export function renovar() {
   return (renovando ||= api('/auth/v1/token?grant_type=refresh_token', { method: 'POST', semToken: true, body: JSON.stringify({ refresh_token: sessao.refresh_token }) })
     .then(guardarSessao, (e) => { if (e.status >= 400 && e.status < 500) guardarSessao(null); throw e; }).finally(() => { renovando = null; }));
 }
-// O que a ponte (programa no computador de casa) leu da impressora.
+// O que o agente (programa no computador de casa) leu da impressora.
 const MAQ = 'camada:maquina';
 export const maquina = { estado: null, visto: null, lista: [], ...ler(MAQ) };
 export async function lerMaquina() {
@@ -59,6 +59,11 @@ export async function trocarSenha(atual, password) { // confere a senha atual en
   try { guardarSessao(await api('/auth/v1/token?grant_type=password', { method: 'POST', semToken: true, body: JSON.stringify({ email, password: atual }) })); }
   catch (e) { throw Object.assign(e, { atual: e.status === 400 }); }
   await api('/auth/v1/user', { method: 'PUT', body: JSON.stringify({ password }) });
+}
+// Abre uma sessão só do agente. A senha confere aqui e não vai para ele.
+export async function sessaoDoAgente(password) {
+  await renovar(); const email = (await api('/auth/v1/user')).email;
+  return (await api('/auth/v1/token?grant_type=password', { method: 'POST', semToken: true, body: JSON.stringify({ email, password }) })).refresh_token;
 }
 export async function sair() {
   await sincronizar(); if (nuvem.estado !== 'ok') return false;
