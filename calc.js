@@ -48,12 +48,12 @@ export function preco(custoTotal, canal, margem, redondo = true) {
 }
 export const GASTOU = ['Imprimindo', 'Pronto', 'Entregue'];
 // maq = { vinculos, lista, estado, encaixes }: impressões lidas da impressora, ligadas a pedidos, e o rolo cadastrado de cada encaixe.
-// Kit: a peça só fica pronta depois de várias mesas (o.mesas), e cada impressão vale uma fração dela. v.g: peso desta mesa, se informado.
+// Kit: a peça só fica pronta depois de várias mesas (o.mesas), e cada impressão vale uma fração dela. O peso de cada mesa é o digitado (v.g), o lido da impressora (arq.g) ou a média.
 const mesasDe = (o) => Math.max(1, n0(o.mesas));
 const ligadas = (o, maq) => (maq?.vinculos || []).filter((v) => !v.del && v.pedidoId === o.id).map((v) => {
   const i = maq.lista.find((x) => x.id === v.id), agora = maq.estado?.id === v.id ? maq.estado : null;
   const pecas = v.pecas / mesasDe(o);
-  return { pecas, g: v.g > 0 ? v.g : (o.gPeca ?? o.gramas) * pecas, uso: i?.uso || agora?.uso, ok: i?.situacao === 'terminou', pct: i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : n0(agora?.pct) };
+  return { pecas, g: v.g > 0 ? v.g : (i || agora)?.arq?.g > 0 ? (i || agora).arq.g : (o.gPeca ?? o.gramas) * pecas, uso: i?.uso || agora?.uso, ok: i?.situacao === 'terminou', pct: i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : n0(agora?.pct) };
 });
 export const feitas = (o, maq) => Math.round(ligadas(o, maq).reduce((s, l) => s + (l.ok ? l.pecas : 0), 0) * 1e6) / 1e6;
 export const mesasFeitas = (o, maq) => ({ prontas: ligadas(o, maq).filter((l) => l.ok).length, total: Math.ceil(o.qtd / Math.max(1, n0(o.porMesa))) * mesasDe(o) });
@@ -61,6 +61,8 @@ export function gasto(o, maq) {
   if (!GASTOU.includes(o.status)) return 0;
   const l = ligadas(o, maq), real = l.reduce((s, x) => s + (x.g * x.pct) / 100, 0);
   if (o.status === 'Imprimindo' && l.length) return real;
+  if (o.status === 'Imprimindo' && maq?.estado?.id) return 0; // a impressora está ligada ao painel: só conta depois de saber qual impressão é
+  if (l.length && feitas(o, maq) >= o.qtd) return real;
   return l.length ? Math.max(real, (o.gPeca ?? o.gramas) * o.qtd) : o.gramas * o.qtd;
 }
 // Divide uma impressão entre os rolos que a impressora puxou: { filId: fração }. Sem essa leitura, vale o rolo informado no pedido.
@@ -78,11 +80,16 @@ export function consumo(o, maq) {
   if (falta > 0) soma(l.flatMap((x) => x.uso || []), falta);
   return r;
 }
-// Impressões sem pedido, com o peso informado.
-const avulsas = (id, maq) => (maq?.vinculos || []).filter((v) => !v.del && v.pedidoId === 'teste' && v.g > 0).reduce((s, v) => {
-  const i = maq.lista.find((x) => x.id === v.id), a = maq.estado?.id === v.id ? maq.estado : null, pct = i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : a ? n0(a.pct) : 100;
-  return s + ((v.g * pct) / 100) * (rateio(i?.uso || a?.uso || v.uso, maq, '')[id] || 0);
-}, 0);
+// Impressões que não são de pedido: teste, para vender depois ou ainda sem resposta. Vale o peso informado ou o lido da impressora.
+export const SOLTAS = ['teste', 'estoque'];
+const avulsas = (id, maq) => {
+  const vs = (maq?.vinculos || []).filter((v) => !v.del), todas = [...(maq?.lista || []), ...(maq?.estado?.id ? [maq.estado] : [])];
+  const soltas = [...vs.filter((v) => SOLTAS.includes(v.pedidoId)), ...todas.filter((i) => i.arq?.g > 0 && !vs.some((v) => v.id === i.id)).map((i) => ({ id: i.id }))];
+  return soltas.reduce((s, v) => {
+    const i = maq.lista.find((x) => x.id === v.id), a = maq.estado?.id === v.id ? maq.estado : null, g = v.g > 0 ? v.g : n0((i || a)?.arq?.g), pct = i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : a ? n0(a.pct) : 100;
+    return g > 0 ? s + ((g * pct) / 100) * (rateio(i?.uso || a?.uso || v.uso, maq, '')[id] || 0) : s;
+  }, 0);
+};
 export function resta(fil, pedidos, maq) {
   return fil.g - n0(fil.testes) - avulsas(fil.id, maq) - pedidos.reduce((s, o) => s + (consumo(o, maq)[fil.id] || 0), 0);
 }
@@ -106,6 +113,37 @@ export function kitDaImpressao(nome, abertos, maq) {
   const nomeDe = (id) => limpo((maq.estado?.id === id ? maq.estado : maq.lista.find((x) => x.id === id))?.nome);
   const c = abertos.filter((o) => mesasDe(o) > 1 && maq.vinculos.some((v) => !v.del && v.pedidoId === o.id && nomeDe(v.id) === n));
   return c.length === 1 ? c[0] : null;
+}
+// A última impressão com o mesmo nome diz o que esta é: mesmo pedido, teste ou para vender.
+export function destinoDe(nome, abertos, pecas, maq) {
+  const o = pedidoDaImpressao(nome, abertos, pecas) || kitDaImpressao(nome, abertos, maq); if (o) return { pedidoId: o.id };
+  const n = limpo(nome); if (!n) return null;
+  for (const i of maq.lista) { if (limpo(i.nome) !== n) continue; const v = maq.vinculos.find((x) => !x.del && x.id === i.id); if (v) return SOLTAS.includes(v.pedidoId) ? { pedidoId: v.pedidoId, g: v.g || null } : null; }
+  return null;
+}
+// O que já saiu da impressora, uma vez por nome, com peso e tempo para calcular o preço.
+export function impressas(maq, pedidos) {
+  const r = new Map();
+  for (const i of [...(maq.estado?.id ? [maq.estado] : []), ...maq.lista]) {
+    const n = limpo(i.nome); if (!n || r.has(n)) continue;
+    const v = maq.vinculos.find((x) => !x.del && x.id === i.id), o = v && pedidos.find((x) => x.id === v.pedidoId), a = i.arq;
+    const p = { id: `i:${n}`, nome: String(i.nome).replace(/(\.gcode)?(\.3mf)?$/i, '').replace(/_+/g, ' ').trim(), qtd: 1, mesas: 1 };
+    let g, h;
+    if (o) { p.qtd = Math.max(1, n0(o.porMesa)); p.mesas = mesasDe(o); g = (o.gPeca ?? o.gramas) * p.qtd; h = o.horas * p.qtd; }
+    else if (a?.g > 0) { p.mesas = Math.max(1, n0(a.mesas)); g = p.mesas > 1 ? a.gTotal : a.g; h = p.mesas > 1 ? a.hTotal : a.h; }
+    else if (i.situacao === 'terminou' && i.fim) { g = n0(v?.g); h = (new Date(i.fim) - new Date(i.inicio)) / 36e5; } else continue;
+    const min = Math.round(n0(h) * 60); r.set(n, { ...p, g: Math.round(n0(g) * 10) / 10, h: Math.floor(min / 60), m: min % 60 });
+  }
+  return [...r.values()];
+}
+export const mesmoNome = (a, b) => limpo(a) === limpo(b);
+// Peso que não fecha costuma ser o do kit inteiro repetido em cada peça.
+export const pesoEstranho = (g, qtd) => (g * qtd > 1000 ? (qtd > 1 ? 'kit' : 'peso') : '');
+// Corrige peso e tempo de um pedido mexendo só na parte do custo que depende deles.
+export function corrigir(o, g, horas, c) {
+  const ant = o.gPeca ?? o.gramas / (1 + c.falha / 100); if (Math.abs(g - ant) < .05 && Math.abs(horas - o.horas) < 1 / 120) return o;
+  const parte = (x, h) => custo({ g: x, h, m: 0, qtd: 1, manual: 0, extras: 0 }, c).total;
+  return { ...o, gPeca: g, horas, gramas: g * (1 + c.falha / 100), custo: o.custo + parte(g, horas) - parte(ant, o.horas) };
 }
 export const lucro = (o) => (o.preco - o.taxa - o.custo) * o.qtd;
 export const ficaParaEle = (o) => lucro(o) + o.maoObra * o.qtd;

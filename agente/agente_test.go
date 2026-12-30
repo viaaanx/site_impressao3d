@@ -127,7 +127,7 @@ func TestAvisos(t *testing.T) {
 	n := time.Date(2026, 12, 29, 20, 0, 0, 0, time.Local)
 	i := &Impressao{ID: "1", Nome: "Vaso"}
 	r := Resumo{Situacao: "imprimindo", Minutos: 90, Pct: 1}
-	if l := avisosDe(i, nil, r, n); len(l) != 1 || l[0].Tipo != "inicio" || l[0].Texto != "Vaso. Termina às 21:30." {
+	if l := avisosDe(i, nil, r, n); len(l) != 1 || l[0].Tipo != "inicio" || l[0].Texto != "Vaso. Termina às 21:30. Abra o painel e confira de qual pedido é." {
 		t.Fatalf("%+v", l)
 	}
 	if l := avisosDe(i, nil, r, n); len(l) != 0 {

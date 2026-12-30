@@ -27,7 +27,7 @@ Deno.serve(async (req) => {
       // Depois de cada impressão, confere se algum rolo ficou baixo. Um aviso por compra.
       const [d] = await db('dados?select=doc'), doc = d?.doc;
       if (doc?.filamentos?.length) {
-        const vivos = (k) => (doc[k] || []).filter((x) => !x.del), [[m], lista] = await Promise.all([db('impressora?select=estado'), db('impressoes?select=id,situacao,pct,uso&order=inicio.desc&limit=200')]);
+        const vivos = (k) => (doc[k] || []).filter((x) => !x.del), [[m], lista] = await Promise.all([db('impressora?select=estado'), db('impressoes?select=id,situacao,pct,uso,arq&order=inicio.desc&limit=200')]);
         const maq = { vinculos: vivos('vinculos'), encaixes: vivos('encaixes'), lista, estado: m?.estado };
         for (const f of vivos('filamentos')) { const r = resta(f, vivos('pedidos'), maq); if (r < (doc.cfg?.aviso ?? 200)) l.push({ id: `fil-${f.id}-${Math.round(f.g)}`, tipo: 'filamento', titulo: `${f.nome} está acabando`, texto: `Restam cerca de ${N(Math.max(0, r))} g. Hora de comprar.` }); }
       }

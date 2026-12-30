@@ -53,7 +53,7 @@ func avisosDe(i, fim *Impressao, r Resumo, agora time.Time) (l []Aviso) {
 		if !slices.Contains(i.Avisou, "inicio") && r.Minutos > 0 {
 			i.Avisou = append(slices.Clone(i.Avisou), "inicio")
 			if r.Pct <= 5 { // agente aberto no meio da impressão não avisa que começou
-				l = append(l, Aviso{i.ID + "-inicio", "inicio", "Começou a imprimir", nome(i) + ". Termina " + terminaEm(r.Minutos, agora) + "."})
+				l = append(l, Aviso{i.ID + "-inicio", "inicio", "Começou a imprimir", nome(i) + ". Termina " + terminaEm(r.Minutos, agora) + ". Abra o painel e confira de qual pedido é."})
 			}
 		}
 		i.Avisou = slices.DeleteFunc(slices.Clone(i.Avisou), func(s string) bool { return s == "pausa" })

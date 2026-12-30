@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-var versao = 6
+var versao = 7
 
 var versaoTeste string // só nos testes, com -ldflags -X
 const painel = "https://willabprint.vercel.app"
@@ -65,7 +65,11 @@ type Agente struct {
 	ultimoTxt                           string
 	ultimoEnvio                         time.Time
 	avisoFalhou                         time.Time
+	tentando                            string // impressão cujo arquivo está sendo procurado
+	tentativas                          int
+	tentou                              time.Time
 	enviando, configurando, atualizando sync.Mutex
+	lendo                               sync.Mutex
 }
 
 func (a *Agente) gravar() { // com a trava já fechada
@@ -333,7 +337,7 @@ func (a *Agente) enviar() {
 		}
 		i, c, t := a.cfg.Pendentes[0], a.cfg, a.token
 		a.Unlock()
-		if err = a.chamar(c, "/rest/v1/impressoes", obj{"user_id": c.UID, "id": i.ID, "nome": i.Nome, "inicio": i.Inicio, "fim": i.Fim, "situacao": i.Situacao, "pct": i.Pct, "uso": i.Uso}, nil, t); err == nil {
+		if err = a.chamar(c, "/rest/v1/impressoes", obj{"user_id": c.UID, "id": i.ID, "nome": i.Nome, "inicio": i.Inicio, "fim": i.Fim, "situacao": i.Situacao, "pct": i.Pct, "uso": i.Uso, "arq": i.Arq}, nil, t); err == nil {
 			a.Lock()
 			a.cfg.Pendentes = a.cfg.Pendentes[1:]
 			a.gravar()
@@ -351,7 +355,7 @@ func (a *Agente) enviar() {
 		if a.cfg.Atual != nil {
 			id := a.cfg.Atual.ID
 			r.ID = &id
-			r.Uso = a.cfg.Atual.Uso
+			r.Uso, r.Arq = a.cfg.Atual.Uso, a.cfg.Atual.Arq
 		}
 		c, t := a.cfg, a.token
 		b, _ := json.Marshal(r)
@@ -539,6 +543,7 @@ func main() {
 	a.Unlock()
 	go func() {
 		for range time.Tick(passo) {
+			go a.verArquivo()
 			a.enviar()
 		}
 	}()

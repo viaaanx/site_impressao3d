@@ -1,4 +1,4 @@
-import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, mesasFeitas, kitDaImpressao, pedidoDaImpressao, aReceber, rateio, principal, roloPelaCor, pecaDaImpressao } from './calc.js';
+import { PARTES, custo, taxa, preco, camadas, resta, lucro, ficaParaEle, mes, lerNumero, n0, feitas, mesasFeitas, SOLTAS, destinoDe, impressas, mesmoNome, pesoEstranho, corrigir, aReceber, rateio, principal, roloPelaCor, pecaDaImpressao } from './calc.js';
 import { db, vivos, achar, salvar, substituir, limparExemplos, aoMudar, temNuvem, logado, nuvem, entrar, sair, sincronizar, maquina, lerMaquina, trocarSenha, sessaoAtual, sessaoDoAgente, pedirSenha, criarSenha } from './store.js';
 import { ler3mf } from './ler3mf.js';
 import { guardar, pegar, enviar, local } from './arquivos.js';
@@ -45,11 +45,16 @@ function linhaPedido(o) {
 const zap = (o) => { const f = o.fone.replace(/\D/g, ''); return `https://wa.me/${f.length > 11 ? f : '55' + f}?text=${encodeURIComponent(`Oi${o.cliente ? `, ${o.cliente.split(' ')[0]}` : ''}! Sua peça (${o.nome}) ficou pronta. Posso levar aí?`)}`; };
 /* ---------- Impressora ---------- */
 const abertosParaLigar = () => vivos('pedidos').filter((o) => ['Na fila', 'Imprimindo'].includes(o.status));
+let trocando = '', achando = ''; // impressão com a pergunta reaberta, e a que espera a escolha do pedido
+const impressao = (id) => (maquina.estado?.id === id ? maquina.estado : maquina.lista.find((x) => x.id === id));
+const rotuloPedido = (o) => `${o.qtd > 1 ? `${o.qtd}x ` : ''}${o.nome}${o.cliente ? `, ${o.cliente}` : ''}`;
+const DESTINO = { teste: 'Uso próprio ou teste', estoque: 'Para vender depois' };
 function escolha(id) {
-  const v = vivos('vinculos').find((x) => x.id === id), l = abertosParaLigar(), at = v && achar('pedidos', v.pedidoId);
-  if (at && !l.includes(at)) l.unshift(at);
-  const kit = at?.mesas > 1 ? at : null;
-  return `<label class="campo"><span>Esta impressão é de qual pedido?</span><span class="cx"><select data-liga="${E(id)}">${opc([['', 'Escolher'], ...l.map((o) => [o.id, `${o.qtd > 1 ? `${o.qtd}x ` : ''}${o.nome}${o.cliente ? `, ${o.cliente}` : ''}`]), ['teste', 'Teste ou uso próprio']], v?.pedidoId || '')}</select></span></label>${v?.pedidoId === 'teste' ? `<label class="campo"><span>Peso da impressão</span><span class="cx"><input data-peso="${E(id)}" inputmode="decimal" autocomplete="off" value="${v.g > 0 ? campoN(v.g) : ''}" placeholder="0"><em>g</em></span><small>O Bambu Studio mostra depois de fatiar. Desconta do rolo usado.</small></label>` : kit ? `<label class="campo"><span>Peso desta mesa</span><span class="cx"><input data-peso="${E(id)}" inputmode="decimal" autocomplete="off" value="${v.g > 0 ? campoN(v.g) : ''}" placeholder="${N(kit.gPeca / kit.mesas)}"><em>g</em></span><small>Opcional. Em branco, vale a média do kit.</small></label>` : ''}`;
+  const v = vivos('vinculos').find((x) => x.id === id), im = impressao(id), o = v && achar('pedidos', v.pedidoId), bot = (d, t, cl = '') => `<button class="b menor vazado ${cl}" data-a="destino" data-id="${E(id)}" data-d="${E(d)}">${t}</button>`;
+  if (achando === id) return `<div class="oque"><p><b>De qual pedido?</b></p><div class="botoes">${abertosParaLigar().slice(0, 8).map((x) => bot(x.id, E(rotuloPedido(x)), 'txt')).join('')}${bot('novo', 'Criar pedido para esta impressão')}</div><button class="link" data-a="destino" data-id="${E(id)}" data-d="voltar">Voltar</button></div>`;
+  if (!v || trocando === id) return `<div class="oque"><p><b>O que é essa impressão?</b></p><div class="botoes">${bot('pedido', 'Pedido de cliente')}${bot('estoque', DESTINO.estoque)}${bot('teste', DESTINO.teste)}</div>${v ? `<button class="link" data-a="destino" data-id="${E(id)}" data-d="voltar">Deixar como está</button>` : ''}</div>`;
+  const lido = im?.arq?.g, kit = o?.mesas > 1, solta = SOLTAS.includes(v.pedidoId);
+  return `<div class="oque"><p class="dest"><span><b>${E(o ? rotuloPedido(o) : DESTINO[v.pedidoId] || 'Pedido apagado')}</b>${v.auto ? '<small>Igual à última vez. Confira.</small>' : ''}</span><button class="link" data-a="destino" data-id="${E(id)}" data-d="trocar">Trocar</button></p>${solta || kit ? `<label class="campo"><span>${kit ? 'Peso desta mesa' : 'Peso da impressão'}</span><span class="cx"><input data-peso="${E(id)}" inputmode="decimal" autocomplete="off" value="${v.g > 0 ? campoN(v.g) : ''}" placeholder="${lido ? N(lido, 1) : kit ? N((o.gPeca ?? o.gramas) / o.mesas) : '0'}"><em>g</em></span><small>${lido ? 'Lido da impressora. Só preencha para corrigir.' : kit ? 'Opcional. Em branco, vale a média do kit.' : 'Aparece no app da Bambu antes de imprimir. Desconta do rolo usado.'}</small></label>` : ''}</div>`;
 }
 // Qual rolo cadastrado está na vaga. t.troca muda a cada rolo encaixado, então a escolha vale até alguém trocar.
 const encaixado = (t) => { const e = t?.troca && vivos('encaixes').find((x) => x.id === t.troca), f = e && achar('filamentos', e.filId); return f && !f.del ? f : null; };
@@ -57,19 +62,19 @@ function escolhaRolo(t) {
   const f = encaixado(t), e = f && achar('encaixes', t.troca);
   return `<label class="campo"><span>Rolo da vaga ${t.vaga}</span><span class="cx"><select data-vaga="${E(t.troca)}">${opc([['', 'Escolher'], ...vivos('filamentos').map((x) => [x.id, x.nome])], f?.id || '')}</select></span>${e?.auto ? '<small>Escolhido pela cor. Confira.</small>' : ''}</label>`;
 }
-function ligar(id, pedidoId) {
-  const v = achar('vinculos', id), im = maquina.lista.find((x) => x.id === id) || (maquina.estado?.id === id ? maquina.estado : null);
-  if (pedidoId === 'teste') { salvar('vinculos', { id, pedidoId, pecas: 0, g: pecaDaImpressao(im?.nome, vivos('pecas'))?.g || null, uso: im?.uso || null, del: false }); return; }
+function ligar(id, pedidoId, { auto = false, g = null } = {}) {
+  const v = achar('vinculos', id), im = impressao(id);
+  if (SOLTAS.includes(pedidoId)) { salvar('vinculos', { id, pedidoId, pecas: 0, g: (v && !v.del && v.g) || g || (im?.arq?.g ? null : pecaDaImpressao(im?.nome, vivos('pecas'))?.g) || null, uso: im?.uso || null, auto, del: false }); return; }
   if (!pedidoId) { if (v) salvar('vinculos', { ...v, del: true }); return; }
   const o = achar('pedidos', pedidoId), falta = o ? Math.max(1, o.qtd - feitas(o, maq())) : 1;
-  salvar('vinculos', { id, pedidoId, pecas: Math.min(o?.porMesa || 1, falta), del: false });
+  salvar('vinculos', { id, pedidoId, pecas: Math.min(o?.porMesa || 1, falta), ...(v && !v.del && v.g > 0 && o?.mesas > 1 ? { g: v.g } : {}), auto, del: false });
   if (o?.status === 'Na fila') salvar('pedidos', { ...o, status: 'Imprimindo' });
 }
 function conferir() {
   const fils = vivos('filamentos'), vistos = [...(maquina.estado?.ams || []).filter((t) => t.tem), ...(maquina.estado?.uso || []), ...maquina.lista.slice(0, 30).flatMap((i) => i.uso || [])];
   for (const t of vistos) if (t.troca && !db.encaixes.some((e) => e.id === t.troca)) { const f = roloPelaCor(t.cor, fils); if (f) salvar('encaixes', { id: t.troca, filId: f.id, auto: true }); }
   const e = maquina.estado, jaVi = (id) => db.vinculos.some((v) => v.id === id);
-  for (const i of [...(e?.id ? [e] : []), ...maquina.lista.filter((x) => Date.now() - new Date(x.inicio) < 2 * 864e5)]) if (!jaVi(i.id)) { const o = pedidoDaImpressao(i.nome, abertosParaLigar(), vivos('pecas')) || kitDaImpressao(i.nome, abertosParaLigar(), maq()); if (o) ligar(i.id, o.id); }
+  for (const i of [...(e?.id ? [e] : []), ...maquina.lista.filter((x) => Date.now() - new Date(x.inicio) < 2 * 864e5)]) if (!jaVi(i.id)) { const d = destinoDe(i.nome, abertosParaLigar(), vivos('pecas'), maq()); if (d) ligar(i.id, d.pedidoId, { auto: true, g: d.g }); }
   for (const v of vivos('vinculos')) { // o pedido passa a mostrar o rolo que a impressora usou de verdade
     const o = achar('pedidos', v.pedidoId), i = e?.id === v.id ? e : maquina.lista.find((x) => x.id === v.id); if (!o || o.del || o.status !== 'Imprimindo' || !i?.uso?.length) continue;
     const f = principal(i.uso, maq(), o.filId); if (f && f !== o.filId) salvar('pedidos', { ...o, filId: f });
@@ -99,7 +104,7 @@ function vCalor(e) {
 const morna = (e) => e?.bico?.agora >= 50 || e?.mesa?.agora >= 40 || e?.bico?.meta > 0;
 const terminoEm = (e) => `${e.minutos > 0 ? `Termina às ${hora(new Date(Date.now() + e.minutos * 6e4))}, faltam ${tempo(e.minutos / 60)}` : ''}${e.camadas ? `${e.minutos > 0 ? '. ' : ''}Camada ${N(e.camada)} de ${N(e.camadas)}` : ''}`;
 // Resume o que muda a estrutura do quadro. Se for igual, dá para trocar só os números, sem redesenhar a tela.
-const chaveMaq = () => { const e = maquina.estado; return e ? [e.id, e.situacao, !!e.erro, morna(e), Date.now() - new Date(maquina.visto) > 3 * 6e4, !!e.bico, (e.ams || []).map((t) => [t.troca, t.usando]), vivos('vinculos').find((v) => v.id === e.id)?.pedidoId].join('|') : ''; };
+const chaveMaq = () => { const e = maquina.estado; return e ? [e.id, e.situacao, !!e.erro, morna(e), Date.now() - new Date(maquina.visto) > 3 * 6e4, !!e.bico, e.arq?.g, (e.ams || []).map((t) => [t.troca, t.usando]), vivos('vinculos').find((v) => v.id === e.id)?.pedidoId].join('|') : ''; };
 let chaveVista = '';
 function trocarNumeros() {
   const e = maquina.estado, q = $('.agora'); if (q) {
@@ -114,8 +119,8 @@ function trocarNumeros() {
 }
 const camadasDe = (e) => Math.max(1, Math.round((e.pct / 100) * 28)), vasoDe = (e, cor) => objeto('vaso', Array(camadasDe(e)).fill(cor), 28, { rotulo: `${N(e.pct)}% impresso` });
 function vMaquina() {
-  const e = maquina.estado, soltas = maquina.lista.filter((i) => i.situacao === 'terminou' && Date.now() - new Date(i.fim) < 7 * 864e5 && !db.vinculos.some((v) => v.id === i.id && !v.del && (v.pedidoId !== 'teste' || v.g != null))).slice(0, 3);
-  const sol = soltas.length ? `<section class="bloco"><h2>Impressões sem pedido</h2>${soltas.map((i) => `<div class="solta"><p><b>${E(i.nome)}</b><br>Terminou em ${dataBR(iso(new Date(i.fim)))}, às ${hora(new Date(i.fim))}</p>${escolha(i.id)}</div>`).join('')}</section>` : '';
+  const e = maquina.estado, soltas = maquina.lista.filter((i) => i.situacao === 'terminou' && Date.now() - new Date(i.fim) < 7 * 864e5 && !db.vinculos.some((v) => v.id === i.id && !v.del && (!SOLTAS.includes(v.pedidoId) || v.g != null || i.arq?.g > 0))).slice(0, 3);
+  const sol = soltas.length ? `<section class="bloco"><h2>Falta dizer o que é</h2>${soltas.map((i) => `<div class="solta"><p><b>${E(i.nome)}</b><br>Terminou em ${dataBR(iso(new Date(i.fim)))}, às ${hora(new Date(i.fim))}</p>${escolha(i.id)}</div>`).join('')}</section>` : '';
   if (!e) return sol;
   const mudo = Date.now() - new Date(maquina.visto) > 3 * 6e4, rod = ['imprimindo', 'pausada', 'preparando'].includes(e.situacao), ult = maquina.lista[0];
   if (mudo) return `<p class="faixa">Sem sinal da impressora desde ${dataBR(iso(new Date(maquina.visto)))}, às ${hora(new Date(maquina.visto))}. Confira se o computador de casa está ligado.</p>${sol}`;
@@ -179,18 +184,32 @@ function vHoje() {
 
 /* ---------- Preço ---------- */
 const inp = (id, r, v, un = '', extra = '', dica = '') => `<label class="campo"><span>${r}</span><span class="cx"><input id="${id}" inputmode="decimal" autocomplete="off" value="${campoN(v)}" ${extra}>${un ? `<em${un === 'R$' ? ' class="antes"' : ''}>${un}</em>` : ''}</span>${dica ? `<small>${dica}</small>` : ''}</label>`;
-function vPreco() {
-  return `<div class="cab"><div><h1>Preço</h1><p>Calcule quanto cobrar por peça ou por lote.</p></div></div><div class="duas"><section class="bloco calc" id="saida"></section>
-  <section class="bloco form" id="fcalc"><h2>Dados da peça</h2><div class="arq largo">${calc.foto ? `<img src="${E(calc.foto)}" alt="">` : ''}<div><label class="b vazado menor">${calc.arq ? 'Trocar arquivo' : 'Abrir arquivo do Bambu Studio'}<input type="file" id="c-arq" accept=".3mf" hidden></label><p class="nota">${calc.arq ? E(calc.arq.nome) : 'Preenche peso, tempo e foto sozinho. Ou digite abaixo.'}</p></div></div>
-    ${inp('c-lote', 'Quantas o cliente quer', calc.lote)}<label class="marca" id="l-junto"><input type="checkbox" id="c-junto" ${calc.junto ? 'checked' : ''}><span>Vai tudo em um pacote só</span></label>
-    <label class="campo largo"><span>Nome da peça</span><span class="cx"><input id="c-nome" value="${E(calc.nome)}" placeholder="Ex.: suporte de celular" maxlength="60"></span></label>
-    ${inp('c-mesas', 'Número de mesas', calc.mesas || 1)}${inp('c-qtd', calc.mesas > 1 ? 'Kits que saem no total' : 'Peças por impressão', calc.qtd)}<p class="nota largo">Um kit que sai em várias mesas? Diga quantas e some o peso e o tempo de todas.</p>
-    ${inp('c-g', calc.mesas > 1 ? 'Peso de todas as mesas' : 'Peso da impressão', calc.g, 'g')}<div class="campo"><span id="r-tempo">${calc.mesas > 1 ? 'Tempo de todas as mesas' : 'Tempo de impressão'}</span><div class="par"><span class="cx"><input id="c-h" aria-label="Horas" inputmode="numeric" value="${campoN(calc.h)}"><em>h</em></span><span class="cx"><input id="c-m" aria-label="Minutos" inputmode="numeric" value="${campoN(calc.m)}"><em>min</em></span></div></div>
-    ${inp('c-manual', 'Trabalho manual por peça', calc.manual, 'min')}
-    ${inp('c-extras', 'Extras por peça', calc.extras || '', 'R$', 'placeholder="argola, ímã"')}${inp('c-cobrar', 'Testar preço por peça', calc.cobrar || '', 'R$', 'placeholder="opcional"')}
-    <div class="acoes largo"><button class="b" data-a="pedirCalc">Criar pedido</button><button class="b vazado" data-a="salvarPeca">${catalogo ? 'Salvar alterações' : 'Guardar no catálogo'}</button>${catalogo ? '<button class="link" data-a="novaPeca">Calcular outra peça</button>' : ''}</div></section></div>
-  <section class="bloco"><h2>Catálogo</h2>${vivos('pecas').length ? `<ul class="lista simples cat">${vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)).map((p) => `<li><button class="abrir" data-a="abrirPeca" data-id="${p.id}">${p.foto ? `<img src="${E(p.foto)}" alt="">` : ''}<span class="quem"><b>${E(p.nome)}</b><span>${N(p.g / Math.max(1, p.qtd), 1)} g e ${tempo((p.h + p.m / 60) / Math.max(1, p.qtd))} por peça</span></span><span class="valor">${R(preco(custo(p, db.cfg).total, db.cfg.canais[0], db.cfg.margem) || 0)}<small>${E(db.cfg.canais[0].nome.toLowerCase())}</small></span></button>${p.arq ? `<button class="x" data-a="baixarArq" data-id="${p.id}" aria-label="Baixar o arquivo de ${E(p.nome)}">Arquivo</button>` : ''}<button class="x" data-a="apagar" data-k="pecas" data-id="${p.id}" aria-label="Apagar ${E(p.nome)}">Apagar</button></li>`).join('')}</ul>` : '<p>Guarde as peças que você vende sempre. O preço se atualiza sozinho quando o custo do filamento mudar.</p>'}</section>`;
+let fonte = null, digitar = false; // peça escolhida na lista (null: ainda não abriu a tela) e se os dados estão abertos para digitar
+// Tudo que dá para vender: o catálogo e o que já saiu da impressora.
+const fontes = () => { const c = vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)); return [...impressas(maq(), vivos('pedidos')).filter((x) => !c.some((p) => mesmoNome(p.nome, x.nome) || (p.arq && mesmoNome(p.arq.nome, x.nome)))).map((x) => ({ manual: 10, extras: 0, ...x })), ...c]; };
+function usarFonte(id) {
+  const p = fontes().find((x) => x.id === id); fonte = p ? id : ''; catalogo = p && !id.startsWith('i:') ? id : null; blob = null; digitar = !p || !(p.g > 0);
+  calc = p ? { nome: p.nome, g: p.g, h: p.h, m: p.m, qtd: p.qtd, mesas: p.mesas || 1, manual: p.manual, extras: p.extras, foto: p.foto, arq: p.arq, cobrar: 0, lote: calc.lote, junto: calc.junto } : { ...calc, nome: '', cobrar: 0, foto: null, arq: null, mesas: 1, qtd: 1 };
 }
+const grupos = (l, s) => { const op = (x) => x.map((p) => `<option value="${E(p.id)}" ${p.id === s ? 'selected' : ''}>${E(p.nome)}</option>`).join(''), c = l.filter((p) => !p.id.startsWith('i:')), i = l.filter((p) => p.id.startsWith('i:')); return `${i.length ? `<optgroup label="Já impressas">${op(i)}</optgroup>` : ''}${c.length ? `<optgroup label="Catálogo">${op(c)}</optgroup>` : ''}`; };
+const ficha = (g, h, mesas) => [`${N(g, 1)} g`, tempo(h), ...(mesas > 1 ? [`${mesas} mesas`] : [])].join(', ');
+function vPreco() {
+  const fs = fontes(); if (fonte === null) usarFonte(fs[0]?.id || '');
+  const kit = calc.mesas > 1;
+  return `<div class="cab"><div><h1>Preço</h1><p>Escolha a peça e veja quanto cobrar.</p></div></div><div class="duas preco2"><section class="bloco calc" id="saida"></section>
+  <section class="bloco form" id="fcalc">${fs.length ? `<label class="campo largo"><span>Qual peça?</span><span class="cx"><select id="c-peca">${grupos(fs, fonte)}<option value="" ${fonte ? '' : 'selected'}>Outra, vou informar</option></select></span></label>` : ''}
+    <p class="ficha largo" ${digitar ? 'hidden' : ''}><span>${ficha(calc.g, calc.h + calc.m / 60, calc.mesas)}</span><button type="button" class="link" data-a="corrigirPeca">Corrigir</button></p>
+    <div class="dig largo form" ${digitar ? '' : 'hidden'}><div class="arq largo">${calc.foto ? `<img src="${E(calc.foto)}" alt="">` : ''}<div><label class="b vazado menor">${calc.arq ? 'Trocar arquivo' : 'Abrir arquivo do Bambu Studio'}<input type="file" id="c-arq" accept=".3mf" hidden></label><p class="nota">${calc.arq ? E(calc.arq.nome) : 'Preenche tudo sozinho. Ou digite o que aparece no app da Bambu.'}</p></div></div>
+    <label class="campo largo"><span>Nome da peça</span><span class="cx"><input id="c-nome" value="${E(calc.nome)}" placeholder="Ex.: suporte de celular" maxlength="60"></span></label>
+    ${inp('c-g', kit ? 'Peso de todas as mesas' : 'Peso da impressão', calc.g, 'g')}<div class="campo"><span id="r-tempo">${kit ? 'Tempo de todas as mesas' : 'Tempo de impressão'}</span><div class="par"><span class="cx"><input id="c-h" aria-label="Horas" inputmode="numeric" value="${campoN(calc.h)}"><em>h</em></span><span class="cx"><input id="c-m" aria-label="Minutos" inputmode="numeric" value="${campoN(calc.m)}"><em>min</em></span></div></div>
+    ${inp('c-mesas', 'Número de mesas', calc.mesas || 1)}${inp('c-qtd', kit ? 'Kits que saem no total' : 'Peças por impressão', calc.qtd)}<p class="nota largo">Um kit em várias mesas? Diga quantas e some o peso e o tempo de todas.</p></div>
+    ${inp('c-lote', kit ? 'Quantos kits?' : 'Quantas o cliente quer?', calc.lote)}<label class="marca" id="l-junto"><input type="checkbox" id="c-junto" ${calc.junto ? 'checked' : ''}><span>Vai tudo em um pacote só</span></label>
+    <details class="mais largo" ${maisAberto ? 'open' : ''}><summary>Mais opções</summary><div class="form">${inp('c-manual', 'Trabalho manual por peça', calc.manual, 'min')}${inp('c-extras', 'Extras por peça', calc.extras || '', 'R$', 'placeholder="argola, ímã"')}${inp('c-cobrar', 'Testar outro preço', calc.cobrar || '', 'R$', 'placeholder="opcional"')}
+    <div class="acoes largo"><button class="b vazado menor" data-a="salvarPeca">${catalogo ? 'Salvar no catálogo' : 'Guardar no catálogo'}</button></div></div></details></section></div>
+  ${vivos('pecas').length ? `<section class="bloco"><h2>Catálogo</h2><ul class="lista simples cat">${vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)).map((p) => `<li><button class="abrir" data-a="abrirPeca" data-id="${p.id}">${p.foto ? `<img src="${E(p.foto)}" alt="">` : ''}<span class="quem"><b>${E(p.nome)}</b><span>${N(p.g / Math.max(1, p.qtd), 1)} g e ${tempo((p.h + p.m / 60) / Math.max(1, p.qtd))} por ${p.mesas > 1 ? 'kit' : 'peça'}</span></span><span class="valor">${R(preco(custo(p, db.cfg).total, db.cfg.canais[0], db.cfg.margem) || 0)}<small>${E(db.cfg.canais[0].nome.toLowerCase())}</small></span></button>${p.arq ? `<button class="x" data-a="baixarArq" data-id="${p.id}" aria-label="Baixar o arquivo de ${E(p.nome)}">Arquivo</button>` : ''}<button class="x" data-a="apagar" data-k="pecas" data-id="${p.id}" aria-label="Apagar ${E(p.nome)}">Apagar</button></li>`).join('')}</ul></section>` : ''}`;
+}
+let maisAberto = false; document.addEventListener('toggle', (e) => { if (e.target.matches?.('.mais')) maisAberto = e.target.open; }, true);
+const alertaPeso = (g, q, acao) => { const t = pesoEstranho(g, q); return t === 'kit' ? `<div class="alerta"><p>${q} de ${N(g)} g dá ${N((g * q) / 1000, 1)} kg de filamento. Se ${N(g)} g é o peso de tudo junto, é um kit só.</p><button type="button" class="b menor vazado" data-a="${acao}">É 1 kit em ${q} mesas</button></div>` : t ? `<div class="alerta"><p>${N(g)} g passa de um rolo inteiro. Confira o peso.</p></div>` : ''; };
 function saida(primeira) {
   const alvo = $('#saida'); if (!alvo) return;
   const c = db.cfg, k = c.canais[canal], n = Math.max(1, Math.round(calc.lote)), cu = custo(calc, c, n, calc.junto), sug = preco(cu.total, k, c.margem), p = calc.cobrar || sug;
@@ -200,16 +219,28 @@ function saida(primeira) {
   alvo.innerHTML = `<div class="canais" role="group" aria-label="Onde vai vender">${c.canais.map((x, i) => `<button data-a="canal" data-i="${i}" aria-pressed="${i === canal}">${E(x.nome)}</button>`).join('')}</div>
     <div class="peca ${primeira ? 'anima' : ''}">${objeto('vaso', camadas(partes, 28), 28, { rotulo: 'Peça dividida em camadas, uma cor para cada custo' })}</div>
     <div class="dito" aria-live="polite"><p>${calc.cobrar ? 'Cobrando' : 'Cobre'}${n > 1 ? ` por ${N(n)} peças` : ''}</p><p class="preco${p * n >= 100 ? ' longo' : ''}">${R(p * n)}</p>${n > 1 ? `<p class="cada">${R(p)} cada</p>` : ''}<p class="${lu < -.004 ? 'ruim' : ''}">${lu < -.004 ? `Prejuízo de ${R(-lu * n)}` : `Ficam ${R((lu + cu.maoObra) * n)} para você`}</p><p class="nota">${calc.cobrar ? `Sugerido: ${R(sug)}${n > 1 ? ' cada' : ''}. ` : ''}Abaixo de ${R(preco(cu.total, k, 0, false))}${n > 1 ? ' cada' : ''} dá prejuízo.</p>${n * calc.mesas > 1 ? `<p class="nota">${N(Math.ceil(n / Math.max(1, calc.qtd)) * calc.mesas)} ${Math.ceil(n / Math.max(1, calc.qtd)) * calc.mesas > 1 ? 'impressões' : 'impressão'}, cerca de ${tempo(cu.horas * n)} e ${N(cu.gramas * n)} g de filamento.</p>` : ''}</div>
+    ${alertaPeso(calc.g / Math.max(1, calc.qtd), n, 'loteKit')}<div class="acoes criar"><button class="b" data-a="pedirCalc">Criar pedido</button></div>
     <ul class="legenda">${partes.filter((x) => x.valor > .004).reverse().map((x) => `<li><i style="background:${x.cor}"></i>${E(x.nome)}<b>${R(x.valor * n)}</b></li>`).join('')}</ul>`;
 }
 function lerCalc() { for (const k of ['g', 'h', 'm', 'qtd', 'mesas', 'manual', 'extras', 'cobrar', 'lote']) calc[k] = Math.max(0, lerNumero($(`#c-${k}`).value)); calc.nome = $('#c-nome').value.trim(); calc.junto = $('#c-junto').checked; calc.mesas = Math.max(1, Math.round(calc.mesas)); const kit = calc.mesas > 1, rot = (q, t) => { $(q).textContent = t; }; rot('label:has(#c-qtd)>span', kit ? 'Kits que saem no total' : 'Peças por impressão'); rot('label:has(#c-g)>span', kit ? 'Peso de todas as mesas' : 'Peso da impressão'); rot('#r-tempo', kit ? 'Tempo de todas as mesas' : 'Tempo de impressão'); }
 
 /* ---------- Pedidos ---------- */
+// Impressões feitas para vender depois, juntas por nome. Kit só conta quando todas as mesas saíram.
+function prontas() {
+  const g = new Map(), fs = fontes();
+  for (const v of vivos('vinculos').filter((x) => x.pedidoId === 'estoque')) { const i = maquina.lista.find((x) => x.id === v.id); if (i?.situacao !== 'terminou') continue; const f = fs.find((x) => mesmoNome(x.nome, i.nome)), k = f?.nome || i.nome; if (!g.has(k)) g.set(k, { nome: k, f: f || { nome: k, g: 0, h: 0, m: 0, qtd: 1, mesas: 1 }, ids: [] }); g.get(k).ids.push(i.id); }
+  return [...g.values()].map((x) => ({ ...x, mesas: x.f.mesas || 1, n: Math.floor(x.ids.length / (x.f.mesas || 1)) * Math.max(1, n0(x.f.qtd)) }));
+}
+function pedidoDaImpressora(im) {
+  const f = fontes().find((x) => mesmoNome(x.nome, im.nome)) || { nome: String(im.nome || '').replace(/(\.gcode)?\.3mf$/i, ''), g: im.arq?.g || 0, h: im.arq?.h || 0, m: 0, qtd: 1, mesas: 1 };
+  janelaPedido({ nome: f.nome }, { manual: 10, extras: 0, ...f, lote: 1, junto: true }, { ids: [im.id], status: 'Imprimindo' }); // passa para Pronto sozinho quando tudo saiu
+}
 function vPedidos() {
   const p = vivos('pedidos').sort((a, b) => (a.prazo || '9').localeCompare(b.prazo || '9')), g = (s) => p.filter((o) => o.status === s);
   const ent = g('Entregue').sort((a, b) => (b.entregueEm || '').localeCompare(a.entregueEm || '')), horas = [...g('Na fila'), ...g('Imprimindo')].reduce((s, o) => s + o.horas * o.qtd, 0);
   const sec = (t, l) => (l.length ? `<section class="bloco"><h2>${t}</h2><ul class="lista">${l.map(linhaPedido).join('')}</ul></section>` : '');
   return `<div class="cab"><div><h1>Pedidos</h1><p>${horas ? `${tempo(horas)} de impressão pela frente` : 'Nada na fila de impressão'}</p></div><button class="b" data-a="novoPedido">Novo pedido</button></div>
+    ${prontas().length ? `<section class="bloco"><h2>Prontas para vender</h2><ul class="lista simples">${prontas().map((x) => `<li><span class="abrir"><span class="quem"><b>${E(x.nome)}</b><span>${x.n ? `${x.n} ${x.n > 1 ? 'prontas' : 'pronta'}` : `${x.ids.length} de ${x.mesas} mesas prontas`}</span></span></span>${x.n ? `<button class="b menor vazado" data-a="vendi" data-n="${E(x.nome)}">Vendi</button>` : ''}</li>`).join('')}</ul></section>` : ''}
     ${p.length ? `<div class="quadro">${[['Na fila', 'Na fila'], ['Imprimindo', 'Imprimindo'], ['Pronto', 'Prontos para entregar']].map(([k, t]) => `<section class="bloco"><div class="topo"><h2>${t}</h2><span class="conta">${g(k).length}</span></div>${g(k).length ? `<ul class="lista">${g(k).map(linhaPedido).join('')}</ul>` : '<p class="nota">Nada aqui.</p>'}</section>`).join('')}</div>${sec('Entregues', todos ? ent : ent.slice(0, 5))}${ent.length > 5 && !todos ? '<button class="link" data-a="todos">Ver todos os entregues</button>' : ''}` : '<section class="bloco"><p>Nenhum pedido ainda. Toque em Novo pedido para registrar o primeiro.</p></section>'}`;
 }
 /* ---------- Estoque ---------- */
@@ -319,30 +350,54 @@ const dlg = $('#janela'); $('.nome').insertAdjacentHTML('afterbegin', marca());
 function janela(titulo, corpo, botao, extra = '') { dlg.innerHTML = `<form method="dialog" class="form"><div class="cab"><h2>${titulo}</h2><button type="button" class="link" data-a="fechar">Fechar</button></div>${corpo}<p class="ruim largo" id="j-erro" role="alert"></p><div class="acoes largo"><button class="b">${botao}</button>${extra}</div></form>`; dlg.showModal(); }
 let salvarJanela = () => {};
 const opc = (l, s) => l.map(([v, t]) => `<option value="${E(v)}" ${v === s ? 'selected' : ''}>${E(t)}</option>`).join('');
-function janelaPedido(o, avulsa) {
-  const pecas = vivos('pecas'), fil = vivos('filamentos'), novo = !o.id;
-  if (novo && !avulsa && !pecas.length) { calc.cobrar = 0; ir('preco'); return toast('Calcule o preço da peça primeiro e depois toque em Criar pedido.'); }
-  const lista = [...(avulsa || (!novo && !achar('pecas', o.pecaId)) ? [['', o.nome || avulsa.nome]] : []), ...pecas.map((p) => [p.id, p.nome])];
-  janela(novo ? 'Novo pedido' : 'Pedido', `<label class="campo largo"><span>Peça</span><span class="cx"><select id="p-peca" ${novo ? '' : 'disabled'}>${opc(lista, o.pecaId ?? lista[0][0])}</select></span></label>
+// imp: impressões que passam a ser deste pedido assim que ele é criado.
+function janelaPedido(o, avulsa, imp) {
+  const fs = fontes(), fil = vivos('filamentos'), novo = !o.id;
+  if (novo && !avulsa && !fs.length) { calc.cobrar = 0; ir('preco'); return toast('Informe a peça primeiro e depois toque em Criar pedido.'); }
+  const de = (p) => ({ g: n0(p.g) / Math.max(1, n0(p.qtd)), h: (n0(p.h) + n0(p.m) / 60) / Math.max(1, n0(p.qtd)), mesas: Math.max(1, n0(p.mesas)) });
+  const atual = novo ? de(avulsa || fs[0]) : { g: o.gPeca ?? o.gramas / (1 + db.cfg.falha / 100), h: o.horas, mesas: Math.max(1, n0(o.mesas)) };
+  const campos = (x) => { const m = Math.round(x.h * 60); return { 'p-g': String(Math.round(x.g * 10) / 10), 'p-h': String(Math.floor(m / 60)), 'p-min': String(m % 60), 'p-mesas': String(x.mesas) }; }, c0 = campos(atual);
+  const primeira = avulsa || !novo ? `<option value="">${E(o.nome || avulsa.nome)}</option>` : '';
+  janela(novo ? 'Novo pedido' : 'Pedido', `<label class="campo largo"><span>Peça</span><span class="cx"><select id="p-peca" ${novo && !imp ? '' : 'disabled'}>${primeira}${novo && !imp ? grupos(fs.filter((x) => !avulsa || !mesmoNome(x.nome, avulsa.nome)), '') : ''}</select></span></label>
     <label class="campo"><span>Cliente</span><span class="cx"><input id="p-cliente" value="${E(o.cliente)}" maxlength="60"></span></label><label class="campo"><span>WhatsApp</span><span class="cx"><input id="p-fone" type="tel" value="${E(o.fone)}" placeholder="47 99999-0000"></span></label>
     <label class="campo"><span>Onde vendeu</span><span class="cx"><select id="p-canal">${opc(db.cfg.canais.map((c) => [c.nome, c.nome]), o.canal || db.cfg.canais[canal].nome)}</select></span></label>${inp('p-qtd', 'Quantidade', o.qtd || (avulsa ? avulsa.lote : 1))}
-    ${inp('p-preco', 'Preço por peça', o.preco ?? '', 'R$')}<div class="campo" id="p-cpago"><label for="p-pago">Já recebeu</label><span class="cx"><em class="antes">R$</em><input id="p-pago" inputmode="decimal" autocomplete="off" value="${campoN(o.pago || '')}" placeholder="0, ou o sinal"></span></div><label class="campo"><span>Prazo</span><span class="cx"><input id="p-prazo" type="date" value="${o.prazo ?? mais(5)}"></span></label>
-    <label class="campo"><span>Filamento</span><span class="cx"><select id="p-fil">${opc([['', 'Escolher depois'], ...fil.map((f) => [f.id, f.nome])], o.filId || '')}</select></span></label>
-    ${novo ? '' : `<label class="campo"><span>Etapa</span><span class="cx"><select id="p-status">${opc([...ST, 'Cancelado'].map((s) => [s, s]), o.status)}</select></span></label>`}<p class="largo nota" id="p-conta"></p>`, novo ? 'Criar pedido' : 'Salvar pedido', novo ? '' : `<button type="button" class="link" data-a="apagar" data-k="pedidos" data-id="${o.id}">Apagar pedido</button>`);
-  const qt = () => Math.max(1, Math.round(lerNumero($('#p-qtd').value)));
-  const cus = () => { if (!novo) return o.junto && o.emb ? { ...o, custo: o.custo - o.emb / o.qtd + o.emb / qt() } : o; const p = achar('pecas', $('#p-peca').value) || avulsa, junto = p.junto !== false, c = custo(p, db.cfg, qt(), junto), porMesa = Math.max(1, n0(p.qtd)); return { custo: c.total, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, nome: p.nome || 'Peça sem nome', emb: db.cfg.emb, junto, porMesa, mesas: Math.max(1, n0(p.mesas)), gPeca: n0(p.g) / porMesa }; };
+    ${inp('p-preco', 'Preço de cada', o.preco == null ? '' : o.preco.toFixed(2), 'R$')}<div class="campo" id="p-cpago"><label for="p-pago">Já recebeu</label><span class="cx"><em class="antes">R$</em><input id="p-pago" inputmode="decimal" autocomplete="off" value="${campoN(o.pago || '')}" placeholder="0, ou o sinal"></span></div><label class="campo"><span>Prazo</span><span class="cx"><input id="p-prazo" type="date" value="${o.prazo ?? mais(5)}"></span></label>
+    <label class="campo"><span>Filamento</span><span class="cx"><select id="p-fil">${opc([['', 'Escolher depois'], ...fil.map((f) => [f.id, f.nome])], o.filId || (imp ? principal(impressao(imp.ids[0])?.uso, maq(), '') : ''))}</select></span></label>
+    ${novo ? '' : `<label class="campo"><span>Etapa</span><span class="cx"><select id="p-status">${opc([...ST, 'Cancelado'].map((s) => [s, s]), o.status)}</select></span></label>`}
+    <details class="mais largo" ${atual.g > 0 ? '' : 'open'}><summary>Peso, tempo e mesas</summary><div class="form">${inp('p-g', 'Peso de cada', campoN(c0['p-g']), 'g')}<div class="campo"><span>Tempo de cada</span><div class="par"><span class="cx"><input id="p-h" aria-label="Horas" inputmode="numeric" value="${c0['p-h']}"><em>h</em></span><span class="cx"><input id="p-min" aria-label="Minutos" inputmode="numeric" value="${c0['p-min']}"><em>min</em></span></div></div>${inp('p-mesas', 'Mesas para completar cada', c0['p-mesas'], '', '', 'Use mais de 1 quando for um kit impresso em partes.')}</div></details>
+    <div class="largo resumo" id="p-conta" aria-live="polite"></div>`, novo ? 'Criar pedido' : 'Salvar pedido', novo ? '' : `<button type="button" class="link" data-a="apagar" data-k="pedidos" data-id="${o.id}">Apagar pedido</button>`);
+  const qt = () => Math.max(1, Math.round(lerNumero($('#p-qtd').value))), escolhida = () => fs.find((x) => x.id === $('#p-peca').value) || avulsa || fs[0];
+  // Lê o que está nos campos. Sem mexer neles, vale o número exato de origem, sem arredondar.
+  const lido = (base) => { const b = campos(base), v = (k) => $('#' + k).value.replace('.', ','), igual = (k) => v(k) === campoN(b[k]); return { g: igual('p-g') ? base.g : Math.max(0, lerNumero(v('p-g'))), h: igual('p-h') && igual('p-min') ? base.h : Math.max(0, lerNumero(v('p-h')) + lerNumero(v('p-min')) / 60), mesas: Math.max(1, Math.round(lerNumero(v('p-mesas')))) }; };
+  const cus = () => {
+    if (!novo) { const l = lido(atual), x = corrigir(o, l.g, l.h, db.cfg); return { ...x, mesas: l.mesas, custo: o.junto && o.emb ? x.custo - o.emb / o.qtd + o.emb / qt() : x.custo }; }
+    const p = escolhida(), l = lido(de(p)), junto = p.junto !== false, porMesa = Math.max(1, n0(p.qtd)), c = custo({ manual: p.manual, extras: p.extras, qtd: 1, g: l.g, h: l.h, m: 0 }, db.cfg, qt(), junto);
+    return { custo: c.total, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, nome: p.nome || 'Peça sem nome', emb: db.cfg.emb, junto, porMesa, mesas: l.mesas, gPeca: l.g };
+  };
   const can = () => db.cfg.canais.find((c) => c.nome === $('#p-canal').value);
-  let mexeu = o.preco != null;
-  const conta = () => { const c = cus(), p = lerNumero($('#p-preco').value), q = Math.max(1, Math.round(lerNumero($('#p-qtd').value))), x = { ...c, preco: p, qtd: q, taxa: taxa(p, can()) }; const f = ficaParaEle(x); $('#p-conta').textContent = lucro(x) < -.004 ? `Prejuízo de ${R(-lucro(x))} nesse preço.` : `Total ${R(p * q)}. Ficam ${R(f)} para você.`; const dir = $('#p-canal').value === db.cfg.canais[0].nome, d = p * q - lerNumero($('#p-pago').value); $('#p-cpago').hidden = !dir; if (dir && lerNumero($('#p-pago').value) > 0) $('#p-conta').textContent += d > .004 ? ` Falta receber ${R(d)}.` : ' Tudo pago.'; };
+  let mexeu = o.preco != null, conferido = '';
+  const conta = () => {
+    const c = cus(), p = lerNumero($('#p-preco').value), q = qt(), x = { ...c, preco: p, qtd: q, taxa: taxa(p, can()) }, g = c.gPeca ?? c.gramas, dir = $('#p-canal').value === db.cfg.canais[0].nome, d = p * q - lerNumero($('#p-pago').value); $('#p-cpago').hidden = !dir;
+    const oque = c.mesas > 1 ? `${q} ${q > 1 ? 'kits' : 'kit'} em ${c.mesas} mesas` : `${q} ${q > 1 ? 'peças' : 'peça'}`;
+    $('#p-conta').innerHTML = `<p><b>${oque}, ${R(p * q)}</b></p><p>${g * q >= 1000 ? `${N((g * q) / 1000, 1)} kg` : `${N(g * q)} g`} de filamento e ${tempo(c.horas * q)} de impressão.</p><p class="${lucro(x) < -.004 ? 'ruim' : ''}">${lucro(x) < -.004 ? `Prejuízo de ${R(-lucro(x))} nesse preço.` : `Ficam ${R(ficaParaEle(x))} para você.`}${dir && lerNumero($('#p-pago').value) > 0 ? (d > .004 ? ` Falta receber ${R(d)}.` : ' Tudo pago.') : ''}</p>${alertaPeso(g, q, 'virarKit')}`;
+  };
   const sugere = () => { if (!mexeu) $('#p-preco').value = campoN((preco(cus().custo, can(), db.cfg.margem) ?? 0).toFixed(2)); conta(); };
-  dlg.oninput = (e) => { if (e.target.id === 'p-preco') mexeu = true; e.target.matches('#p-peca,#p-canal,#p-qtd') ? sugere() : conta(); };
+  dlg.oninput = (e) => {
+    if (e.target.id === 'p-preco') mexeu = true;
+    if (e.target.id === 'p-peca') { const x = campos(de(escolhida())); for (const k in x) $('#' + k).value = campoN(x[k]); }
+    e.target.matches('#p-peca,#p-canal,#p-qtd,#p-g,#p-h,#p-min,#p-mesas') ? sugere() : conta();
+  };
   sugere();
   salvarJanela = () => {
-    const c = cus(), p = lerNumero($('#p-preco').value), q = Math.round(lerNumero($('#p-qtd').value)), status = $('#p-status')?.value || 'Na fila';
-    if (p <= 0) return 'Informe o preço por peça.'; if (q < 1) return 'A quantidade precisa ser 1 ou mais.';
+    const c = cus(), p = lerNumero($('#p-preco').value), q = Math.round(lerNumero($('#p-qtd').value)), status = $('#p-status')?.value || imp?.status || 'Na fila', g = c.gPeca ?? c.gramas, chave = `${g}|${q}`;
+    if (p <= 0) return 'Informe o preço de cada.'; if (q < 1) return 'A quantidade precisa ser 1 ou mais.';
+    if (!(g > 0)) { $('#p-g').closest('details').open = true; $('#p-g').focus(); return 'Informe o peso. Ele aparece no app da Bambu antes de imprimir.'; }
     if (status !== 'Na fila' && status !== 'Cancelado' && !$('#p-fil').value && fil.length) return 'Escolha o filamento para descontar do estoque.';
-    salvar('pedidos', { ...o, nome: c.nome, custo: c.custo, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, emb: c.emb, junto: c.junto, porMesa: c.porMesa, mesas: c.mesas || 1, gPeca: c.gPeca, pecaId: novo ? $('#p-peca').value : o.pecaId, data: o.data || iso(), cliente: $('#p-cliente').value.trim(), fone: $('#p-fone').value.trim(), canal: $('#p-canal').value, qtd: q, preco: p, taxa: taxa(p, can()), prazo: $('#p-prazo').value, pago: $('#p-canal').value === db.cfg.canais[0].nome ? (o.pago == null && o.status === 'Entregue' && !$('#p-pago').value ? null : Math.min(p * q, Math.max(0, lerNumero($('#p-pago').value)))) : null, filId: $('#p-fil').value, status, entregueEm: status === 'Entregue' ? o.entregueEm || iso() : null });
-    if (novo) tela = 'pedidos'; toast(novo ? 'Pedido criado' : 'Pedido salvo');
+    if (pesoEstranho(g, q) && conferido !== chave && (novo || g !== atual.g || q !== o.qtd)) { conferido = chave; return `São ${N((g * q) / 1000, 1)} kg de filamento. Se estiver certo, toque de novo para salvar.`; }
+    const pecaId = novo ? (vivos('pecas').some((x) => x.id === $('#p-peca').value) ? $('#p-peca').value : avulsa && vivos('pecas').some((x) => x.id === avulsa.id) ? avulsa.id : '') : o.pecaId;
+    const x = salvar('pedidos', { ...o, nome: c.nome, custo: c.custo, maoObra: c.maoObra, horas: c.horas, gramas: c.gramas, emb: c.emb, junto: c.junto, porMesa: c.porMesa, mesas: c.mesas || 1, gPeca: c.gPeca, pecaId, data: o.data || iso(), cliente: $('#p-cliente').value.trim(), fone: $('#p-fone').value.trim(), canal: $('#p-canal').value, qtd: q, preco: p, taxa: taxa(p, can()), prazo: $('#p-prazo').value, pago: $('#p-canal').value === db.cfg.canais[0].nome ? (o.pago == null && o.status === 'Entregue' && !$('#p-pago').value ? null : Math.min(p * q, Math.max(0, lerNumero($('#p-pago').value)))) : null, filId: $('#p-fil').value, status, entregueEm: status === 'Entregue' ? o.entregueEm || iso() : null });
+    if (imp) { for (const id of imp.ids) ligar(id, x.id); achando = trocando = ''; conferir(); }
+    if (novo && !imp) tela = 'pedidos'; toast(novo ? 'Pedido criado' : 'Pedido salvo');
   };
 }
 function janelaFil(f, compra) {
@@ -387,7 +442,7 @@ async function abrirArquivo(f) {
   if (!d) return toast('Este arquivo ainda não foi fatiado. No Bambu Studio, fatie e exporte o arquivo fatiado.');
   let foto = null; if (d.png) try { const i = await createImageBitmap(new Blob([d.png], { type: 'image/png' })), c = Object.assign(document.createElement('canvas'), { width: 160, height: 160 }), e = 160 / Math.max(i.width, i.height); c.getContext('2d').drawImage(i, (160 - i.width * e) / 2, (160 - i.height * e) / 2, i.width * e, i.height * e); foto = c.toDataURL('image/webp', .8); } catch {}
   const min = Math.round(d.segundos / 60); blob = f;
-  calc = { ...calc, nome: calc.nome || f.name.replace(/(\.gcode)?\.3mf$/i, '').replace(/[_-]+/g, ' '), g: Math.round(d.gramas * 10) / 10, h: Math.floor(min / 60), m: min % 60, qtd: d.objetos, mesas: d.mesas, foto, arq: { nome: f.name } };
+  calc = { ...calc, nome: calc.nome || f.name.replace(/(\.gcode)?\.3mf$/i, '').replace(/[_-]+/g, ' '), g: Math.round(d.gramas * 10) / 10, h: Math.floor(min / 60), m: min % 60, qtd: d.objetos, mesas: d.mesas, foto, arq: { nome: f.name } }; digitar = true;
   mostrar(); toast(d.mesas > 1 ? `Somei as ${d.mesas} mesas como um kit. Confira.` : `Preenchido. Confira se saem ${d.objetos} ${d.objetos > 1 ? 'peças' : 'peça'} por impressão.`);
 }
 function exemplos() {
@@ -433,6 +488,18 @@ const A = {
     };
   },
   ir: (b) => ir(b.dataset.t), fechar: () => dlg.close(), novoPedido: () => janelaPedido({}), editarPedido: (b) => janelaPedido(achar('pedidos', b.dataset.id)),
+  destino(b) {
+    const { id, d } = b.dataset, im = impressao(id); achando = trocando = '';
+    if (d === 'trocar') trocando = id;
+    else if (d === 'pedido') { if (abertosParaLigar().length) achando = id; else return pedidoDaImpressora(im); }
+    else if (d === 'novo') return pedidoDaImpressora(im);
+    else if (d !== 'voltar') { ligar(id, d); conferir(); toast(DESTINO[d] ? `Anotado: ${DESTINO[d].toLowerCase()}` : 'Impressão ligada ao pedido'); }
+    mostrar(); $(`[data-a=destino][data-id="${id}"]`)?.focus();
+  },
+  vendi(b) { const l = prontas().find((x) => x.nome === b.dataset.n); if (l) janelaPedido({ nome: l.nome }, { ...l.f, lote: 1, junto: true }, { ids: l.ids.slice(0, l.mesas), status: 'Imprimindo' }); },
+  corrigirPeca() { digitar = true; mostrar(); $('#c-g').focus(); },
+  virarKit() { const q = Math.round(lerNumero($('#p-qtd').value)); $('#p-mesas').value = q; $('#p-qtd').value = 1; dlg.oninput({ target: $('#p-qtd') }); },
+  loteKit() { calc.mesas = Math.max(2, Math.round(calc.lote)); calc.lote = 1; digitar = true; mostrar(); },
   avisos: () => janelaAvisos(), recarregar: () => location.reload(),
   async ligarAvisos(b) { b.disabled = true; b.textContent = 'Ativando'; try { const ok = await ligarAvisos(sessaoAtual().uid); toast(ok ? 'Notificações ativadas' : 'O navegador não permitiu as notificações.'); } catch { toast('Não deu para ativar agora. Tente de novo.'); } sitAvisos = await situacao(); pintarAvisos(); },
   async desligarAvisos() { try { await desligarAvisos(); toast('Notificações desativadas'); } catch { toast('Sem conexão. Tente de novo.'); } sitAvisos = await situacao(); pintarAvisos(); },
@@ -440,14 +507,13 @@ const A = {
     const antes = { ...o }; salvar('pedidos', { ...o, status: s, entregueEm: s === 'Entregue' ? iso() : null }); mostrar(); $(`.pedido [data-id="${o.id}"]`)?.closest('.pedido').classList.add('subiu'); const falta = s === 'Entregue' ? deve({ ...o, pago: o.pago ?? 0 }) : 0; if (falta && o.pago == null) salvar('pedidos', { ...achar('pedidos', o.id), pago: 0 }); if (falta) mostrar(); toast(falta ? `Entregue. Falta receber ${R(falta)}.` : s === 'Entregue' ? `Entregue. Mais ${R(ficaParaEle(o))} para você.` : `Agora: ${s.toLowerCase()}`, () => salvar('pedidos', antes)); },
   recebi(b) { const antes = { ...achar('pedidos', b.dataset.id) }, v = deve(antes); salvar('pedidos', { ...antes, pago: antes.preco * antes.qtd }); mostrar(); toast(`Recebido: ${R(v)}`, () => salvar('pedidos', antes)); },
   canal(b) { const de = valorDe($('.calc .preco')); canal = +b.dataset.i; saida(); contar($('.calc .preco'), de, valorDe($('.calc .preco'))); $(`[data-a=canal][data-i="${canal}"]`).focus(); },
-  salvarPeca() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; catalogo = null; mostrar(); toast('Peça guardada no catálogo');
+  salvarPeca() { lerCalc(); if (!calc.nome) { digitar = true; mostrar(); $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; usarFonte(x.id); mostrar(); toast('Peça guardada no catálogo');
     if (arq) guardar(x.id, arq).then((r) => { if (r.nuvem) salvar('pecas', { ...achar('pecas', x.id), arq: { ...x.arq, nuvem: true } }); if (!r.aqui && !r.nuvem) toast('A peça foi guardada, mas o arquivo não coube neste aparelho.'); }); },
   async baixarArq(b) { const p = achar('pecas', b.dataset.id); try { const f = await pegar(p.id); if (!f) throw 0; baixar(f, p.arq.nome); } catch { toast('Este arquivo está em outro aparelho ou a internet caiu.'); } },
-  abrirPeca(b) { const p = achar('pecas', b.dataset.id); catalogo = p.id; calc = { nome: p.nome, g: p.g, h: p.h, m: p.m, qtd: p.qtd, mesas: p.mesas || 1, manual: p.manual, extras: p.extras, foto: p.foto, arq: p.arq, cobrar: 0, lote: 1, junto: true }; blob = null; ir('preco'); },
-  novaPeca() { catalogo = null; blob = null; calc = { ...calc, nome: '', cobrar: 0, foto: null, arq: null }; mostrar(); $('#c-nome').focus(); },
-  pedirCalc() { lerCalc(); if (!calc.nome) { $('#c-nome').focus(); return toast('Dê um nome à peça para criar o pedido.'); } janelaPedido({ nome: calc.nome, ...(calc.cobrar ? { preco: calc.cobrar } : {}) }, { ...calc }); },
+  abrirPeca(b) { usarFonte(b.dataset.id); ir('preco'); },
+  pedirCalc() { lerCalc(); if (!calc.nome) { digitar = true; mostrar(); $('#c-nome').focus(); return toast('Dê um nome à peça para criar o pedido.'); } janelaPedido({ nome: calc.nome, ...(calc.cobrar ? { preco: calc.cobrar } : {}) }, { ...calc, id: catalogo }); },
   novoFil: () => janelaFil({}), editarFil: (b) => janelaFil(achar('filamentos', b.dataset.id)), comprar: (b) => janelaFil(achar('filamentos', b.dataset.id), true),
-  apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) catalogo = null; if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
+  apagar(b) { const { k, id } = b.dataset, x = achar(k, id); salvar(k, { ...x, del: true }); if (catalogo === id) { catalogo = null; fonte = null; } if (dlg.open) dlg.close(); mostrar(); toast(`${x.nome} apagado`, () => salvar(k, { ...x })); },
   porta(b) { porta.email = $('#e-mail')?.value || porta.email; porta.modo = b.dataset.m; porta.erro = ''; mostrar(); $('#fentrar input:not([hidden])')?.focus(); }, tour: mostrarTour,
   todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
   baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
@@ -455,9 +521,9 @@ const A = {
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
 document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } if (e.target.closest('#fcfg')) { if (/^[at]-/.test(e.target.id)) rascunho[e.target.id] = e.target.value; pintarAjustes(); } });
-document.addEventListener('change', async (e) => { if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.liga) { ligar(e.target.dataset.liga, e.target.value); e.target.blur(); conferir(); mostrar(); return; } if (e.target.dataset.vaga) { const id = e.target.dataset.vaga, v = e.target.value; salvar('encaixes', { ...(achar('encaixes', id) || {}), id, filId: v, auto: false, del: false }); e.target.blur(); conferir(); mostrar(); toast(v ? `Vaga com ${achar('filamentos', v).nome}` : 'Vaga sem rolo definido'); return; }
+document.addEventListener('change', async (e) => { if (e.target.id === 'c-peca') { usarFonte(e.target.value); mostrar(); $(digitar ? '#c-nome' : '#c-peca').focus(); return; } if (e.target.id === 'c-arq') { if (e.target.files[0]) abrirArquivo(e.target.files[0]); return; } if (e.target.dataset.vaga) { const id = e.target.dataset.vaga, v = e.target.value; salvar('encaixes', { ...(achar('encaixes', id) || {}), id, filId: v, auto: false, del: false }); e.target.blur(); conferir(); mostrar(); toast(v ? `Vaga com ${achar('filamentos', v).nome}` : 'Vaga sem rolo definido'); return; }
   if (e.target.dataset.pref) { const p = Object.fromEntries($$('[data-pref]').map((x) => [x.dataset.pref, x.checked])); try { await preferir(p); sitAvisos.prefs = p; toast('Preferência salva'); } catch { e.target.checked = !e.target.checked; toast('Sem conexão. Tente de novo.'); } return; }
-  if (e.target.dataset.peso) { const v = achar('vinculos', e.target.dataset.peso), g = Math.max(0, lerNumero(e.target.value)), i = maquina.lista.find((x) => x.id === v.id) || maquina.estado, us = rateio(i?.uso || v.uso, maq(), ''), n = Object.keys(us).map((k) => achar('filamentos', k)?.nome).filter(Boolean).join(' e '); salvar('vinculos', { ...v, g, uso: i?.uso || v.uso || null }); e.target.blur(); mostrar(); toast(!g ? (v.pedidoId === 'teste' ? 'Sem desconto do estoque' : 'Vale a média do kit') : n ? `Desconta de ${n}` : 'Peso guardado. Falta dizer em Filamentos qual rolo está na vaga.'); return; }
+  if (e.target.dataset.peso) { const v = achar('vinculos', e.target.dataset.peso), g = Math.max(0, lerNumero(e.target.value)), i = maquina.lista.find((x) => x.id === v.id) || maquina.estado, us = rateio(i?.uso || v.uso, maq(), ''), n = Object.keys(us).map((k) => achar('filamentos', k)?.nome).filter(Boolean).join(' e '); salvar('vinculos', { ...v, g, uso: i?.uso || v.uso || null }); e.target.blur(); mostrar(); toast(!g ? (i?.arq?.g ? 'Vale o peso lido da impressora' : SOLTAS.includes(v.pedidoId) ? 'Sem desconto do estoque' : 'Vale a média do kit') : n ? `Desconta de ${n}` : 'Peso guardado. Falta dizer em Filamentos qual rolo está na vaga.'); return; }
   if (e.target.id !== 'restaurar') return; try { const d = JSON.parse(await e.target.files[0].text()); if (!d.cfg || !Array.isArray(d.pedidos)) throw 0; const antes = structuredClone(db); substituir(d); mostrar(); toast('Cópia restaurada', () => substituir(antes)); } catch { toast('Esse arquivo não é uma cópia deste site.'); } });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const id = e.target.id;

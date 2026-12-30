@@ -23,6 +23,7 @@ O site passa a pedir login. Use a mesma conta em todos os aparelhos. Se dois edi
 
 No painel, em Ajustes, Impressora, baixe o agente no computador com Windows que fica em casa e siga os passos. Ele só lê: não inicia nem cancela impressões, e a A1 continua com a nuvem e o Bambu Handy.
 
+- Lê no cartão da impressora o peso e o tempo de cada mesa (FTPS, porta 990, só lista e baixa). Se não achar o arquivo, vale o peso informado no painel.
 - Acha a impressora sozinho na rede e acompanha se o roteador trocar o IP.
 - Abre junto com o Windows e evita que o PC suspenda durante a impressão.
 - O código de acesso e a sessão ficam só em `%LOCALAPPDATA%\AgenteImpressora`. O painel fala com ele por `127.0.0.1`.

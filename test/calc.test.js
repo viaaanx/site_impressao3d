@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber, consumo, rateio, roloPelaCor, mesasFeitas, kitDaImpressao } from '../calc.js';
+import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber, consumo, rateio, roloPelaCor, mesasFeitas, kitDaImpressao, destinoDe, impressas, corrigir, pesoEstranho } from '../calc.js';
 const p = { g: 80, h: 4, m: 0, qtd: 1, manual: 10, extras: 0 };
 test('custo e preços iguais aos da planilha', () => { const t = custo(p, c).total; assert.ok(Math.abs(t - 18.2016) < 1e-9); assert.deepEqual(c.canais.map((k) => preco(t, k, 20)), [22.9, 37.9, 37.9]); assert.deepEqual(c.canais.map((k) => preco(t, k, 0, false)), [18.21, 28.38, 29.02]); });
 test('taxa muda na faixa certa', () => { assert.equal(taxa(79.99, c.canais[1]), 20.5); assert.equal(taxa(80, c.canais[1]), 27.2); });
@@ -36,4 +36,18 @@ test('kit em várias mesas conta uma fração por impressão', () => {
   assert.deepEqual(mesasFeitas(o, m(l(2))), { prontas: 2, total: 6 }); assert.ok(feitas(o, m(l(5))) < 1); assert.equal(feitas(o, m(l(6))), 1);
   assert.ok(Math.abs(resta(f, [{ ...o, status: 'Pronto' }], m(l(6))) - 689) < 1e-9);
   assert.equal(kitDaImpressao('Gabarito', [o], m(l(1))), o); assert.equal(kitDaImpressao('Outro', [o], m(l(1))), null); assert.equal(kitDaImpressao('Gabarito', [{ ...o, mesas: 1 }], m(l(1))), null);
+});
+test('peso lido da impressora vale para pedido, teste e impressão sem resposta', () => {
+  const f = { id: 'f', g: 1000 }, u = [{ troca: 't', pct: 100 }], enc = [{ id: 't', filId: 'f' }], i = (id, g, x = {}) => ({ id, nome: 'Kit.3mf', situacao: 'terminou', pct: 100, uso: u, arq: { g, h: 1.5, mesa: 1, mesas: 2, gTotal: 100, hTotal: 3 }, ...x });
+  const o = { id: 'o', nome: 'K', filId: 'f', status: 'Imprimindo', qtd: 1, gramas: 110, gPeca: 100, horas: 3, porMesa: 1, mesas: 2 }, v = (id, pedidoId, g) => ({ id, pedidoId, pecas: 1, g });
+  const m = (lista, vinculos, estado = null) => ({ lista, vinculos, estado, encaixes: enc });
+  assert.equal(resta(f, [o], m([i('1', 48)], [v('1', 'o')])), 952); assert.equal(resta(f, [{ ...o, status: 'Pronto' }], m([i('1', 48), i('2', 54)], [v('1', 'o'), v('2', 'o')])), 898);
+  assert.equal(resta(f, [], m([i('1', 48)], [])), 952); assert.equal(resta(f, [], m([i('1', 48)], [v('1', 'estoque')])), 952); assert.equal(resta(f, [], m([i('1', 48)], [v('1', 'teste', 30)])), 970);
+  assert.equal(resta(f, [o], m([], [], { id: 'x', pct: 10 })), 1000);
+  assert.deepEqual(destinoDe('kit', [], [], m([i('1', 48)], [v('1', 'teste', 30)])), { pedidoId: 'teste', g: 30 }); assert.equal(destinoDe('kit', [], [], m([i('1', 48)], [v('1', 'velho')])), null); assert.deepEqual(destinoDe('kit', [o], [], m([i('1', 48)], [v('1', 'o')])), { pedidoId: 'o' });
+  assert.deepEqual(impressas(m([i('1', 48)], []), [])[0], { id: 'i:kit', nome: 'Kit', qtd: 1, mesas: 2, g: 100, h: 3, m: 0 }); assert.equal(impressas(m([i('1', 48)], [v('1', 'o')]), [o])[0].g, 100);
+});
+test('corrigir peso muda só a parte do custo que depende dele', () => {
+  const k = { g: 311, h: 9, m: 50, qtd: 1, manual: 10, extras: 3 }, a = custo(k, c), o = { gPeca: 311, gramas: a.gramas, horas: a.horas, custo: a.total }, b = custo({ ...k, g: 100, h: 2, m: 0 }, c);
+  assert.equal(corrigir(o, 311, a.horas, c), o); assert.ok(Math.abs(corrigir(o, 100, 2, c).custo - b.total) < 1e-9); assert.equal(pesoEstranho(311, 6), 'kit'); assert.equal(pesoEstranho(48, 6), ''); assert.equal(pesoEstranho(1200, 1), 'peso');
 });

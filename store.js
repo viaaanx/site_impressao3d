@@ -49,7 +49,7 @@ export async function lerMaquina(rapido) {
   try {
     await renovar();
     const [m] = await api('/rest/v1/impressora?select=estado,visto'); let lista = maquina.lista;
-    if (!rapido || (m?.estado?.id || null) !== (maquina.estado?.id || null) || Date.now() - listaEm > 6e4) { lista = await api('/rest/v1/impressoes?select=id,nome,inicio,fim,situacao,pct,uso&order=inicio.desc&limit=200'); listaEm = Date.now(); }
+    if (!rapido || (m?.estado?.id || null) !== (maquina.estado?.id || null) || Date.now() - listaEm > 6e4) { lista = await api('/rest/v1/impressoes?select=id,nome,inicio,fim,situacao,pct,uso,arq&order=inicio.desc&limit=200'); listaEm = Date.now(); }
     const antes = JSON.stringify(maquina); Object.assign(maquina, { estado: m?.estado || null, visto: m?.visto || null, lista }); gravar(MAQ, maquina);
     return antes !== JSON.stringify(maquina);
   } catch { return false; }

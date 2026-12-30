@@ -130,19 +130,20 @@ type Uso struct {
 // Rolo identifica o que está encaixado em uma vaga.
 type Rolo struct{ ID, Etiqueta string }
 type Resumo struct {
-	ID       *string `json:"id"`
-	Situacao string  `json:"situacao"`
-	Nome     string  `json:"nome"`
-	Pct      float64 `json:"pct"`
-	Minutos  float64 `json:"minutos"`
-	Camada   float64 `json:"camada"`
-	Camadas  float64 `json:"camadas"`
-	Erro     float64 `json:"erro"`
-	Cor      string  `json:"cor"`
-	Ams      []Vaga  `json:"ams"`
-	Uso      []Uso   `json:"uso,omitempty"`
-	Bico     *Calor  `json:"bico,omitempty"`
-	Mesa     *Calor  `json:"mesa,omitempty"`
+	ID       *string  `json:"id"`
+	Situacao string   `json:"situacao"`
+	Nome     string   `json:"nome"`
+	Pct      float64  `json:"pct"`
+	Minutos  float64  `json:"minutos"`
+	Camada   float64  `json:"camada"`
+	Camadas  float64  `json:"camadas"`
+	Erro     float64  `json:"erro"`
+	Cor      string   `json:"cor"`
+	Ams      []Vaga   `json:"ams"`
+	Uso      []Uso    `json:"uso,omitempty"`
+	Arq      *Arquivo `json:"arq,omitempty"`
+	Bico     *Calor   `json:"bico,omitempty"`
+	Mesa     *Calor   `json:"mesa,omitempty"`
 }
 
 // Calor em graus inteiros: a leitura oscila em décimos e não vale um envio para cada um.
@@ -219,6 +220,7 @@ type Impressao struct {
 	Pct      float64  `json:"pct"`
 	Uso      []Uso    `json:"uso,omitempty"`
 	Avisou   []string `json:"avisou,omitempty"`
+	Arq      *Arquivo `json:"arq,omitempty"`
 }
 
 func rodando(s string) bool   { return s == "imprimindo" || s == "pausada" || s == "preparando" }
