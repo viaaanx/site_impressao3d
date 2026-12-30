@@ -247,3 +247,5 @@ dialog .janela-avisos{grid-template-columns:minmax(0,1fr)}.janela-avisos>*{grid-
 .criar{grid-column:1/-1}.criar .b{width:100%}
 @media(max-width:859px){.preco2 #fcalc{order:-1}}
 @media(prefers-reduced-motion:reduce){.mais>summary::before{transition:none}}
+.dest .link,.ficha .link{flex:none;white-space:nowrap;overflow-wrap:normal}.dest>span{flex:1 1 auto}
+.modos{margin-bottom:4px}.vazio{grid-column:1/-1;display:grid;gap:14px;justify-items:center;text-align:center;padding:12px 0}.vazio .objeto{max-width:190px}label.link{cursor:pointer;display:inline-block}label.link:focus-within{outline:3px solid var(--quente);outline-offset:2px}.campo[hidden]{display:none}
