@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber, consumo, rateio, roloPelaCor } from '../calc.js';
+import { CFG_PADRAO as c, custo, preco, taxa, lerNumero, camadas, juntar, resta, feitas, pedidoDaImpressao, aReceber, consumo, rateio, roloPelaCor, mesasFeitas, kitDaImpressao } from '../calc.js';
 const p = { g: 80, h: 4, m: 0, qtd: 1, manual: 10, extras: 0 };
 test('custo e preços iguais aos da planilha', () => { const t = custo(p, c).total; assert.ok(Math.abs(t - 18.2016) < 1e-9); assert.deepEqual(c.canais.map((k) => preco(t, k, 20)), [22.9, 37.9, 37.9]); assert.deepEqual(c.canais.map((k) => preco(t, k, 0, false)), [18.21, 28.38, 29.02]); });
 test('taxa muda na faixa certa', () => { assert.equal(taxa(79.99, c.canais[1]), 20.5); assert.equal(taxa(80, c.canais[1]), 27.2); });
@@ -28,3 +28,12 @@ test('desconta do rolo que a impressora usou, não do que está no pedido', () =
   const t = { ...m([{ troca: 't1', pct: 100 }]), vinculos: [{ id: 'i', pedidoId: 'teste', g: 23 }] }; assert.equal(resta(fil('laranja'), [], t), 977); assert.equal(resta(fil('azul'), [], t), 1000);
 });
 test('acha o rolo pela cor só quando não há dúvida', () => { const f = [{ id: 1, cor: '#F2F2EC' }, { id: 2, cor: '#1C1C1C' }, { id: 3, cor: '#F2541B' }]; assert.equal(roloPelaCor('#FFFFFF', f).id, 1); assert.equal(roloPelaCor('#00AE42', f), null); assert.equal(roloPelaCor('#FFFFFF', [...f, { id: 4, cor: '#F0F4F4' }]), null); assert.equal(roloPelaCor('', f), null); });
+test('kit em várias mesas conta uma fração por impressão', () => {
+  const o = { id: 'o', nome: 'Kit', filId: 'f', status: 'Imprimindo', qtd: 1, gramas: 342.1, gPeca: 311, porMesa: 1, mesas: 6 }, l = (n, x = {}) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, nome: 'Gabarito.3mf', situacao: 'terminou', pct: 100, ...x }));
+  const m = (lista, estado, g) => ({ lista, estado, encaixes: [], vinculos: [...lista, ...(estado ? [estado] : [])].map((i) => ({ id: i.id, pedidoId: 'o', pecas: 1, g })) }), f = { id: 'f', g: 1000 };
+  assert.ok(Math.abs(resta(f, [o], m([], { id: 'a', pct: 50 })) - (1000 - 311 / 12)) < 1e-9);
+  assert.equal(resta(f, [o], m([], { id: 'a', pct: 50 }, 48)), 976);
+  assert.deepEqual(mesasFeitas(o, m(l(2))), { prontas: 2, total: 6 }); assert.ok(feitas(o, m(l(5))) < 1); assert.equal(feitas(o, m(l(6))), 1);
+  assert.ok(Math.abs(resta(f, [{ ...o, status: 'Pronto' }], m(l(6))) - 689) < 1e-9);
+  assert.equal(kitDaImpressao('Gabarito', [o], m(l(1))), o); assert.equal(kitDaImpressao('Outro', [o], m(l(1))), null); assert.equal(kitDaImpressao('Gabarito', [{ ...o, mesas: 1 }], m(l(1))), null);
+});

@@ -48,14 +48,18 @@ export function preco(custoTotal, canal, margem, redondo = true) {
 }
 export const GASTOU = ['Imprimindo', 'Pronto', 'Entregue'];
 // maq = { vinculos, lista, estado, encaixes }: impressões lidas da impressora, ligadas a pedidos, e o rolo cadastrado de cada encaixe.
+// Kit: a peça só fica pronta depois de várias mesas (o.mesas), e cada impressão vale uma fração dela. v.g: peso desta mesa, se informado.
+const mesasDe = (o) => Math.max(1, n0(o.mesas));
 const ligadas = (o, maq) => (maq?.vinculos || []).filter((v) => !v.del && v.pedidoId === o.id).map((v) => {
   const i = maq.lista.find((x) => x.id === v.id), agora = maq.estado?.id === v.id ? maq.estado : null;
-  return { pecas: v.pecas, uso: i?.uso || agora?.uso, ok: i?.situacao === 'terminou', pct: i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : n0(agora?.pct) };
+  const pecas = v.pecas / mesasDe(o);
+  return { pecas, g: v.g > 0 ? v.g : (o.gPeca ?? o.gramas) * pecas, uso: i?.uso || agora?.uso, ok: i?.situacao === 'terminou', pct: i ? (i.situacao === 'terminou' ? 100 : n0(i.pct)) : n0(agora?.pct) };
 });
-export const feitas = (o, maq) => ligadas(o, maq).reduce((s, l) => s + (l.ok ? l.pecas : 0), 0);
+export const feitas = (o, maq) => Math.round(ligadas(o, maq).reduce((s, l) => s + (l.ok ? l.pecas : 0), 0) * 1e6) / 1e6;
+export const mesasFeitas = (o, maq) => ({ prontas: ligadas(o, maq).filter((l) => l.ok).length, total: Math.ceil(o.qtd / Math.max(1, n0(o.porMesa))) * mesasDe(o) });
 export function gasto(o, maq) {
   if (!GASTOU.includes(o.status)) return 0;
-  const l = ligadas(o, maq), real = l.reduce((s, x) => s + ((o.gPeca ?? o.gramas) * x.pecas * x.pct) / 100, 0);
+  const l = ligadas(o, maq), real = l.reduce((s, x) => s + (x.g * x.pct) / 100, 0);
   if (o.status === 'Imprimindo' && l.length) return real;
   return l.length ? Math.max(real, (o.gPeca ?? o.gramas) * o.qtd) : o.gramas * o.qtd;
 }
@@ -70,7 +74,7 @@ export const principal = (uso, maq, padrao) => Object.entries(rateio(uso, maq, p
 export function consumo(o, maq) {
   const r = {}, soma = (uso, g) => { for (const [id, f] of Object.entries(rateio(uso, maq, o.filId))) r[id] = (r[id] || 0) + g * f; };
   let falta = gasto(o, maq); if (!falta) return r; const l = ligadas(o, maq);
-  for (const x of l) { const g = ((o.gPeca ?? o.gramas) * x.pecas * x.pct) / 100; soma(x.uso, g); falta -= g; }
+  for (const x of l) { const g = (x.g * x.pct) / 100; soma(x.uso, g); falta -= g; }
   if (falta > 0) soma(l.flatMap((x) => x.uso || []), falta);
   return r;
 }
@@ -94,6 +98,13 @@ const limpo = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u
 export function pedidoDaImpressao(nome, abertos, pecas) {
   const n = limpo(nome); if (!n) return null;
   const c = abertos.filter((o) => { const p = pecas.find((x) => x.id === o.pecaId); return limpo(o.nome) === n || (p?.arq && limpo(p.arq.nome) === n); });
+  return c.length === 1 ? c[0] : null;
+}
+// As outras mesas de um kit chegam com o mesmo nome da primeira: seguem para o mesmo pedido.
+export function kitDaImpressao(nome, abertos, maq) {
+  const n = limpo(nome); if (!n) return null;
+  const nomeDe = (id) => limpo((maq.estado?.id === id ? maq.estado : maq.lista.find((x) => x.id === id))?.nome);
+  const c = abertos.filter((o) => mesasDe(o) > 1 && maq.vinculos.some((v) => !v.del && v.pedidoId === o.id && nomeDe(v.id) === n));
   return c.length === 1 ? c[0] : null;
 }
 export const lucro = (o) => (o.preco - o.taxa - o.custo) * o.qtd;

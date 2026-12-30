@@ -27,5 +27,7 @@ export async function ler3mf(buf) {
     return { indice: +m.index || 1, segundos: +m.prediction || 0, gramas: +m.weight || fil.reduce((s, f) => s + f.g, 0), objetos: obj || 1, fil };
   }).filter((m) => m.gramas > 0 && m.segundos > 0);
   if (!mesas.length) return null;
-  return { ...mesas[0], mesas: mesas.length, png: z[`Metadata/plate_${mesas[0].indice}.png`] || null };
+  const soma = (k) => mesas.reduce((s, m) => s + m[k], 0);
+  // Várias mesas: soma tudo e trata como um kit.
+  return { ...mesas[0], gramas: soma('gramas'), segundos: soma('segundos'), objetos: mesas.length > 1 ? 1 : mesas[0].objetos, mesas: mesas.length, png: z[`Metadata/plate_${mesas[0].indice}.png`] || null };
 }
