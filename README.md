@@ -33,7 +33,14 @@ Para lançar uma versão nova: aumente `versao` no `agente/main.go` e `VERSAO` n
 
 Se você já tinha rodado `supabase.sql`, rode de novo: ele cria as tabelas da impressora e o espaço dos arquivos.
 
+## Catálogo público
+
+`/catalogo` é a página do link da bio. Ela lê sem login só as peças marcadas como "Mostrar no catálogo". O cadastro fica no painel, em Catálogo, e as fotos vão para o espaço `vitrine` do Supabase, já reduzidas e sem os dados de localização do celular. O endereço da loja (`willabprint`) está em `catalogo.js` e na tabela `loja`.
+
 ## Arquivos
+
+- `catalogo.html`, `catalogo.css`, `catalogo.js`: página pública
+- `vitrine.js`: cadastro do catálogo na nuvem
 
 - `ler3mf.js`: lê peso, tempo e foto do arquivo fatiado
 - `arquivos.js`: guarda os `.3mf`

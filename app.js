@@ -7,6 +7,7 @@ import { apresentar, jaViu } from './tour.js';
 import { PREFS, situacao, ligar as ligarAvisos, desligar as desligarAvisos, preferir, conferirRolos, lerAvisos, lerNovidade } from './avisos.js';
 import { VERSAO, noPC, permissao, lerAgente, configurar, remover, atualizar } from './agente.js';
 
+import { lerVitrine, salvarLoja, criarLoja, salvarItem, apagarItem, apagarFotos, ordenar, prepararFoto, enviarFoto, foto, telefone, ENDERECO } from './vitrine.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const E = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -193,7 +194,7 @@ function usarFonte(id) {
   calc = { ...NOVA, nome: p.nome, g: p.g, h: p.h, m: p.m, qtd: p.qtd, mesas: p.mesas || 1, manual: p.manual, extras: p.extras, foto: p.foto, arq: p.arq };
 }
 function pecaNova(limpa) { if (modo === 'nova' && !limpa) return; calc = (!limpa && guardada?.calc) || { ...NOVA }; blob = (!limpa && guardada?.blob) || null; guardada = null; modo = 'nova'; fonte = ''; catalogo = null; digitar = true; kitAberto = false; }
-const grupos = (l, s) => { const op = (x) => x.map((p) => `<option value="${E(p.id)}" ${p.id === s ? 'selected' : ''}>${E(p.nome)}</option>`).join(''), c = l.filter((p) => !p.id.startsWith('i:')), i = l.filter((p) => p.id.startsWith('i:')); return `${i.length ? `<optgroup label="Já impressas">${op(i)}</optgroup>` : ''}${c.length ? `<optgroup label="Catálogo">${op(c)}</optgroup>` : ''}`; };
+const grupos = (l, s) => { const op = (x) => x.map((p) => `<option value="${E(p.id)}" ${p.id === s ? 'selected' : ''}>${E(p.nome)}</option>`).join(''), c = l.filter((p) => !p.id.startsWith('i:')), i = l.filter((p) => p.id.startsWith('i:')); return `${i.length ? `<optgroup label="Já impressas">${op(i)}</optgroup>` : ''}${c.length ? `<optgroup label="Guardadas">${op(c)}</optgroup>` : ''}`; };
 const ficha = (g, h, mesas) => [`${N(g, 1)} g`, tempo(h), ...(mesas > 1 ? [`${mesas} mesas`] : [])].join(', ');
 function vPreco() {
   const fs = fontes(), lista = modo === 'lista', kit = calc.mesas > 1 || kitAberto;
@@ -208,10 +209,10 @@ function vPreco() {
     <div class="largo form dig" ${kit ? '' : 'hidden'}>${inp('c-mesas', 'Quantas mesas?', calc.mesas || 1)}<p class="nota largo">Some o peso e o tempo de todas as mesas nos campos de cima.</p></div></div>
     ${inp('c-lote', kit ? 'Quantos kits?' : 'Quantas o cliente quer?', calc.lote)}<label class="marca" id="l-junto"><input type="checkbox" id="c-junto" ${calc.junto ? 'checked' : ''}><span>Vai tudo em um pacote só</span></label>
     <details class="mais largo" ${maisAberto ? 'open' : ''}><summary>Mais opções</summary><div class="form">${inp('c-qtd', kit ? 'Kits que saem no total' : 'Peças por impressão', calc.qtd)}${inp('c-manual', 'Trabalho manual por peça', calc.manual, 'min')}${inp('c-extras', 'Extras por peça', calc.extras || '', 'R$', 'placeholder="argola, ímã"')}${inp('c-cobrar', 'Testar outro preço', calc.cobrar || '', 'R$', 'placeholder="opcional"')}
-    <div class="acoes largo"><button class="b vazado menor" data-a="salvarPeca">${catalogo ? 'Salvar no catálogo' : 'Guardar no catálogo'}</button></div></div></details></section></div>
-  ${vivos('pecas').length ? `<section class="bloco"><h2>Catálogo</h2><ul class="lista simples cat">${vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)).map((p) => `<li><button class="abrir" data-a="abrirPeca" data-id="${p.id}">${p.foto ? `<img src="${E(p.foto)}" alt="">` : ''}<span class="quem"><b>${E(p.nome)}</b><span>${N(p.g / Math.max(1, p.qtd), 1)} g e ${tempo((p.h + p.m / 60) / Math.max(1, p.qtd))} por ${p.mesas > 1 ? 'kit' : 'peça'}</span></span><span class="valor">${R(preco(custo(p, db.cfg).total, db.cfg.canais[0], db.cfg.margem) || 0)}<small>${E(db.cfg.canais[0].nome.toLowerCase())}</small></span></button>${p.arq ? `<button class="x" data-a="baixarArq" data-id="${p.id}" aria-label="Baixar o arquivo de ${E(p.nome)}">Arquivo</button>` : ''}<button class="x" data-a="apagar" data-k="pecas" data-id="${p.id}" aria-label="Apagar ${E(p.nome)}">Apagar</button></li>`).join('')}</ul></section>` : ''}`;
+    <div class="acoes largo"><button class="b vazado menor" data-a="salvarPeca">${catalogo ? 'Salvar peça' : 'Guardar peça'}</button></div></div></details></section></div>
+  ${vivos('pecas').length ? `<section class="bloco"><h2>Peças guardadas</h2><ul class="lista simples cat">${vivos('pecas').sort((a, b) => a.nome.localeCompare(b.nome)).map((p) => `<li><button class="abrir" data-a="abrirPeca" data-id="${p.id}">${p.foto ? `<img src="${E(p.foto)}" alt="">` : ''}<span class="quem"><b>${E(p.nome)}</b><span>${N(p.g / Math.max(1, p.qtd), 1)} g e ${tempo((p.h + p.m / 60) / Math.max(1, p.qtd))} por ${p.mesas > 1 ? 'kit' : 'peça'}</span></span><span class="valor">${R(preco(custo(p, db.cfg).total, db.cfg.canais[0], db.cfg.margem) || 0)}<small>${E(db.cfg.canais[0].nome.toLowerCase())}</small></span></button>${p.arq ? `<button class="x" data-a="baixarArq" data-id="${p.id}" aria-label="Baixar o arquivo de ${E(p.nome)}">Arquivo</button>` : ''}<button class="x" data-a="apagar" data-k="pecas" data-id="${p.id}" aria-label="Apagar ${E(p.nome)}">Apagar</button></li>`).join('')}</ul></section>` : ''}`;
 }
-let maisAberto = false; document.addEventListener('toggle', (e) => { if (e.target.matches?.('.mais')) maisAberto = e.target.open; }, true);
+let maisAberto = false; document.addEventListener('toggle', (e) => { if (e.target.matches?.('#fcalc .mais')) maisAberto = e.target.open; }, true);
 const alertaPeso = (g, q, acao) => { const t = pesoEstranho(g, q); return t === 'kit' ? `<div class="alerta"><p>${q} de ${N(g)} g dá ${N((g * q) / 1000, 1)} kg de filamento. Se ${N(g)} g é o peso de tudo junto, é um kit só.</p><button type="button" class="b menor vazado" data-a="${acao}">É 1 kit em ${q} mesas</button></div>` : t ? `<div class="alerta"><p>${N(g)} g passa de um rolo inteiro. Confira o peso.</p></div>` : ''; };
 function saida(primeira) {
   const alvo = $('#saida'); if (!alvo) return;
@@ -223,7 +224,7 @@ function saida(primeira) {
   alvo.innerHTML = `<div class="canais" role="group" aria-label="Onde vai vender">${c.canais.map((x, i) => `<button data-a="canal" data-i="${i}" aria-pressed="${i === canal}">${E(x.nome)}</button>`).join('')}</div>
     <div class="peca ${primeira ? 'anima' : ''}">${objeto('vaso', camadas(partes, 28), 28, { rotulo: 'Peça dividida em camadas, uma cor para cada custo' })}</div>
     <div class="dito" aria-live="polite"><p>${calc.cobrar ? 'Cobrando' : 'Cobre'}${n > 1 ? ` por ${N(n)} peças` : ''}</p><p class="preco${p * n >= 100 ? ' longo' : ''}">${R(p * n)}</p>${n > 1 ? `<p class="cada">${R(p)} cada</p>` : ''}<p class="${lu < -.004 ? 'ruim' : ''}">${lu < -.004 ? `Prejuízo de ${R(-lu * n)}` : `Ficam ${R((lu + cu.maoObra) * n)} para você`}</p><p class="nota">${calc.cobrar ? `Sugerido: ${R(sug)}${n > 1 ? ' cada' : ''}. ` : ''}Abaixo de ${R(preco(cu.total, k, 0, false))}${n > 1 ? ' cada' : ''} dá prejuízo.</p>${n * calc.mesas > 1 ? `<p class="nota">${N(Math.ceil(n / Math.max(1, calc.qtd)) * calc.mesas)} ${Math.ceil(n / Math.max(1, calc.qtd)) * calc.mesas > 1 ? 'impressões' : 'impressão'}, cerca de ${tempo(cu.horas * n)} e ${N(cu.gramas * n)} g de filamento.</p>` : ''}</div>
-    ${alertaPeso(calc.g / Math.max(1, calc.qtd), n, 'loteKit')}<div class="acoes criar"><button class="b" data-a="pedirCalc">Criar pedido</button></div>
+    ${alertaPeso(calc.g / Math.max(1, calc.qtd), n, 'loteKit')}<div class="acoes criar"><button class="b" data-a="pedirCalc">Criar pedido</button>${temNuvem() ? '<button type="button" class="b vazado menor" data-a="levarCatalogo">Colocar no catálogo</button>' : ''}</div>
     <ul class="legenda">${partes.filter((x) => x.valor > .004).reverse().map((x) => `<li><i style="background:${x.cor}"></i>${E(x.nome)}<b>${R(x.valor * n)}</b></li>`).join('')}</ul>`;
 }
 function lerCalc() { for (const k of ['g', 'h', 'm', 'qtd', 'mesas', 'manual', 'extras', 'cobrar', 'lote']) calc[k] = Math.max(0, lerNumero($(`#c-${k}`).value)); calc.nome = $('#c-nome').value.trim(); calc.junto = $('#c-junto').checked; calc.mesas = Math.max(1, Math.round(calc.mesas)); const kit = calc.mesas > 1 || kitAberto, rot = (q, t) => { $(q).textContent = t; }; rot('label:has(#c-qtd)>span', kit ? 'Kits que saem no total' : 'Peças por impressão'); rot('label:has(#c-g)>span', kit ? 'Peso de todas as mesas' : 'Peso da impressão'); rot('#r-tempo', kit ? 'Tempo de todas as mesas' : 'Tempo de impressão'); }
@@ -246,6 +247,69 @@ function vPedidos() {
   return `<div class="cab"><div><h1>Pedidos</h1><p>${horas ? `${tempo(horas)} de impressão pela frente` : 'Nada na fila de impressão'}</p></div><button class="b" data-a="novoPedido">Novo pedido</button></div>
     ${prontas().length ? `<section class="bloco"><h2>Prontas para vender</h2><ul class="lista simples">${prontas().map((x) => `<li><span class="abrir"><span class="quem"><b>${E(x.nome)}</b><span>${x.n ? `${x.n} ${x.n > 1 ? 'prontas' : 'pronta'}` : `${x.ids.length} de ${x.mesas} mesas prontas`}</span></span></span>${x.n ? `<button class="b menor vazado" data-a="vendi" data-n="${E(x.nome)}">Vendi</button>` : ''}</li>`).join('')}</ul></section>` : ''}
     ${p.length ? `<div class="quadro">${[['Na fila', 'Na fila'], ['Imprimindo', 'Imprimindo'], ['Pronto', 'Prontos para entregar']].map(([k, t]) => `<section class="bloco"><div class="topo"><h2>${t}</h2><span class="conta">${g(k).length}</span></div>${g(k).length ? `<ul class="lista">${g(k).map(linhaPedido).join('')}</ul>` : '<p class="nota">Nada aqui.</p>'}</section>`).join('')}</div>${sec('Entregues', todos ? ent : ent.slice(0, 5))}${ent.length > 5 && !todos ? '<button class="link" data-a="todos">Ver todos os entregues</button>' : ''}` : '<section class="bloco"><p>Nenhum pedido ainda. Toque em Novo pedido para registrar o primeiro.</p></section>'}`;
+}
+/* ---------- Catálogo público ---------- */
+let vit = null, vitErro = false, vitLendo = false; // vit: { loja, itens } como está na nuvem
+async function buscarVitrine() {
+  if (vitLendo || !temNuvem() || !logado()) return; vitLendo = true; const antes = JSON.stringify(vit);
+  try { vit = await lerVitrine(); if (!vit.loja) vit.loja = await criarLoja({ slug: 'willabprint', nome: 'Willab Print', instagram: 'willabprint' }); vitErro = false; } catch { vitErro = true; }
+  vitLendo = false; if (tela === 'catalogo' && !dlg.open && (vitErro || antes !== JSON.stringify(vit))) mostrar();
+}
+function vCatalogo() {
+  const cab = (b = '') => `<div class="cab"><div><h1>Catálogo</h1><p>O que aparece para quem vem do Instagram.</p></div>${b}</div>`;
+  if (!temNuvem()) return `${cab()}<section class="bloco"><p>O catálogo precisa da nuvem ligada.</p></section>`;
+  if (!vit) return `${cab()}<section class="bloco"><p>${vitErro ? 'Sem conexão. O catálogo fica na nuvem, tente de novo quando a internet voltar.' : 'Carregando o catálogo.'}</p>${vitErro ? '<button class="b vazado menor" data-a="relerVitrine">Tentar de novo</button>' : ''}</section>`;
+  const { loja, itens } = vit, no = itens.filter((x) => x.publicado).length;
+  return `${cab('<button class="b" data-a="novoItem">Nova peça</button>')}
+  <section class="bloco endereco"><div><h2>${loja.aberta ? `${no ? `${no} ${no > 1 ? 'peças' : 'peça'} no ar` : 'Nenhuma peça no ar ainda'}` : 'Página fechada'}</h2><p class="url">${ENDERECO}</p><p class="nota">${loja.whatsapp ? `Pedidos chegam no WhatsApp ${E(loja.whatsapp.replace(/^55(\d\d)(\d+)(\d{4})$/, '$1 $2-$3'))}.` : 'Sem WhatsApp cadastrado, os pedidos vão para o direct do Instagram.'}</p></div>
+    <div class="acoes"><button class="b menor" data-a="copiarLink">Copiar link</button><a class="b menor vazado" href="/catalogo" target="_blank" rel="noopener">Ver página</a><button class="b menor vazado" data-a="dadosLoja">${loja.whatsapp ? 'Dados da página' : 'Cadastrar WhatsApp'}</button></div></section>
+  ${itens.length ? `<section class="bloco"><ul class="lista simples itens">${itens.map((x, i) => `<li><button class="abrir" data-a="editarItem" data-id="${x.id}">${x.fotos[0] ? `<img src="${E(foto(x.fotos[0], true))}" alt="" loading="lazy">` : '<span class="semfoto" aria-hidden="true"></span>'}<span class="quem"><b>${E(x.nome)}</b><span>${x.preco ? R(x.preco) : 'Sob consulta'}${x.categoria ? `, ${E(x.categoria)}` : ''}</span><span class="${x.publicado ? 'noar' : 'rasc'}">${x.publicado ? 'No ar' : 'Rascunho'}</span></span></button><span class="mover"><button data-a="moverItem" data-id="${x.id}" data-d="-1" aria-label="Subir ${E(x.nome)}" ${i ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button data-a="moverItem" data-id="${x.id}" data-d="1" aria-label="Descer ${E(x.nome)}" ${i < itens.length - 1 ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></span></li>`).join('')}</ul></section>` : `<section class="bloco"><h2>Comece pela primeira peça</h2><p>Uma foto boa, o nome e o preço já bastam. Você pode deixar como rascunho e publicar depois.</p><button class="b" data-a="novoItem">Cadastrar peça</button></section>`}`;
+}
+function janelaLoja() {
+  const l = vit.loja;
+  janela('Dados da página', `<label class="campo largo"><span>WhatsApp para pedidos</span><span class="cx"><input id="l-zap" type="tel" value="${E(l.whatsapp.replace(/^55/, ''))}" placeholder="47 99999-0000"></span><small>Aparece para todo mundo. Em branco, os pedidos vão para o direct.</small></label>
+    <label class="campo largo"><span>Frase de apresentação</span><span class="cx"><input id="l-frase" maxlength="160" value="${E(l.frase)}"></span></label>
+    <label class="campo largo"><span>Instagram</span><span class="cx"><em class="antes">@</em><input id="l-insta" maxlength="30" autocapitalize="off" autocomplete="off" spellcheck="false" value="${E(l.instagram)}"></span></label>
+    <label class="marca largo"><input type="checkbox" id="l-aberta" ${l.aberta ? 'checked' : ''}><span>Página aberta para visitantes</span></label>`, 'Salvar');
+  salvarJanela = async () => {
+    const t = $('#l-zap').value.trim(), whatsapp = telefone(t), instagram = $('#l-insta').value.trim().replace(/^@/, ''); if (t && !whatsapp) { $('#l-zap').focus(); return 'Informe o número com DDD, como 47 99999-0000.'; } if (!/^[A-Za-z0-9._]*$/.test(instagram)) return 'O Instagram aceita só letras, números, ponto e sublinhado.';
+    try { vit.loja = await salvarLoja(l.slug, { whatsapp, instagram, frase: $('#l-frase').value.trim(), aberta: $('#l-aberta').checked }); toast('Página atualizada'); } catch { return 'Não deu para salvar. Confira a internet.'; }
+  };
+}
+const coresDoRolo = () => { const v = new Map(); for (const f of vivos('filamentos')) { const n = f.nome.replace(/^(elegoo|bambu( lab)?)\s+/i, '').replace(/^(pla|petg|abs|tpu)\+?\s+/i, '').toLowerCase().replace(/^./, (c) => c.toUpperCase()); if (!v.has(n)) v.set(n, { nome: n.slice(0, 24), cor: f.cor }); } return [...v.values()]; };
+function janelaItem(x) {
+  const novo = !x.id, cores = [...(x.cores || []), ...coresDoRolo().filter((c) => !(x.cores || []).some((y) => y.nome === c.nome))], tipos = [...new Set(vit.itens.map((y) => y.categoria).filter(Boolean))];
+  let fotos = (x.fotos || []).map((f) => ({ f, url: foto(f, true) })), lendo = 0;
+  janela(novo ? 'Nova peça no catálogo' : 'Peça do catálogo', `<div class="largo campo"><span>Fotos</span><div class="fots" id="i-fotos"></div><small>Até 6. A primeira é a capa: use luz de janela e fundo liso.</small></div>
+    <label class="campo largo"><span>Nome</span><span class="cx"><input id="i-nome" maxlength="60" value="${E(x.nome)}" placeholder="Ex.: suporte para papel toalha"></span></label>
+    ${inp('i-preco', 'Preço', x.preco ? Number(x.preco).toFixed(2) : '', 'R$', 'placeholder="sob consulta"')}<label class="campo"><span>Tipo</span><span class="cx"><input id="i-tipo" list="i-tipos" maxlength="30" value="${E(x.categoria)}" placeholder="Ex.: cozinha"></span><datalist id="i-tipos">${tipos.map((t) => `<option value="${E(t)}">`).join('')}</datalist></label>
+    <label class="campo largo"><span>Descrição</span><span class="cx"><textarea id="i-desc" rows="3" maxlength="600" placeholder="Para que serve e o que vem junto">${E(x.descricao)}</textarea></span></label>
+    <label class="campo largo"><span>Tamanho</span><span class="cx"><input id="i-tam" maxlength="60" value="${E(x.tamanho)}" placeholder="Ex.: 12 x 8 x 5 cm"></span></label>
+    ${cores.length ? `<fieldset class="largo taxas cors"><legend>Cores que o cliente pode escolher</legend>${cores.map((c, i) => `<label><input type="checkbox" data-cor="${i}" ${(x.cores || []).some((y) => y.nome === c.nome) ? 'checked' : ''}><span><i style="background:${E(c.cor)}"></i>${E(c.nome)}</span></label>`).join('')}</fieldset>` : ''}
+    <label class="marca largo"><input type="checkbox" id="i-pronta" ${x.pronta ? 'checked' : ''}><span>Pronta entrega</span></label>
+    <label class="marca largo"><input type="checkbox" id="i-pode" ${x.pode_vender ? 'checked' : ''}><span>Posso vender esta peça: o modelo é meu ou a licença permite uso comercial</span></label>
+    <label class="marca largo"><input type="checkbox" id="i-pub" ${x.publicado ? 'checked' : ''}><span>Mostrar no catálogo</span></label>`, 'Salvar peça', novo ? '' : '<button type="button" class="b vazado" data-a="venderItem">Criar pedido</button><button type="button" class="link" data-a="apagarItem">Apagar peça</button>');
+  dlg.dataset.item = x.id || '';
+  const pintar = () => { $('#i-fotos').innerHTML = fotos.map((f, i) => `<div><img src="${E(f.url)}" alt="Foto ${i + 1}">${i ? `<button type="button" class="capa1" data-i="${i}" data-q="capa">Usar de capa</button>` : '<span class="capa1">Capa</span>'}<button type="button" class="tira" data-i="${i}" data-q="tirar" aria-label="Tirar a foto ${i + 1}">×</button></div>`).join('') + (lendo ? '<div class="mais1">Abrindo</div>' : fotos.length < 6 ? '<label class="mais1">Adicionar<input type="file" id="i-arq" accept="image/*" multiple></label>' : ''); }; pintar();
+  $('#i-fotos').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; const [f] = fotos.splice(+b.dataset.i, 1); if (b.dataset.q === 'capa') fotos.unshift(f); pintar(); };
+  $('#i-fotos').onchange = async (e) => {
+    const l = [...e.target.files].slice(0, 6 - fotos.length); if (!l.length) return; lendo = 1; pintar(); let ruim = 0;
+    for (const a of l) try { fotos.push(await prepararFoto(a)); } catch { ruim++; } lendo = 0; if (!$('#i-fotos')) return; pintar(); if (ruim) $('#j-erro').textContent = 'Não consegui abrir uma das fotos. Use JPG ou PNG.';
+  };
+  dlg.oninput = null;
+  salvarJanela = async () => {
+    const v = (k) => $('#i-' + k), preco = lerNumero(v('preco').value), d = { nome: v('nome').value.trim(), preco: preco > 0 ? Math.round(preco * 100) / 100 : null, categoria: v('tipo').value.trim(), descricao: v('desc').value.trim(), tamanho: v('tam').value.trim(), cores: $$('[data-cor]:checked').map((c) => cores[+c.dataset.cor]), pronta: v('pronta').checked, pode_vender: v('pode').checked, publicado: v('pub').checked };
+    if (lendo) return 'Espere a foto terminar de abrir.'; if (!d.nome) { v('nome').focus(); return 'Dê um nome à peça.'; }
+    if (d.publicado && !fotos.length) return 'Coloque pelo menos uma foto para mostrar no catálogo.';
+    if (d.publicado && !d.pode_vender) { v('pode').focus(); return 'Para mostrar no catálogo, confirme que vocês podem vender esta peça. Se não souber, deixe como rascunho.'; }
+    const igual = tipos.find((t) => t.toLowerCase() === d.categoria.toLowerCase()); if (igual) d.categoria = igual;
+    const b = $('#janela .acoes .b'), subiu = []; b.disabled = true; b.textContent = 'Salvando';
+    try {
+      for (const f of fotos) if (!f.f) { f.f = await enviarFoto(vit.loja.slug, f); subiu.push(f.f); }
+      const r = await salvarItem({ ...d, fotos: fotos.map((f) => f.f), ...(novo ? { loja: vit.loja.slug, ordem: Math.min(0, ...vit.itens.map((y) => y.ordem)) - 1 } : { id: x.id }) });
+      vit.itens = novo ? [r, ...vit.itens] : vit.itens.map((y) => (y.id === r.id ? r : y)); apagarFotos((x.fotos || []).filter((f) => !r.fotos.includes(f))); toast(r.publicado ? 'Peça no ar' : 'Rascunho salvo');
+    } catch { b.disabled = false; b.textContent = 'Salvar peça'; return 'Não deu para salvar. Confira a internet e toque de novo.'; }
+  };
 }
 /* ---------- Estoque ---------- */
 function vEstoque() {
@@ -351,7 +415,7 @@ function talvezApresentar() { if (temNuvem() && !trancado() && tela === 'hoje' &
 
 /* ---------- Janelas ---------- */
 const dlg = $('#janela'); $('.nome').insertAdjacentHTML('afterbegin', marca());
-function janela(titulo, corpo, botao, extra = '') { dlg.innerHTML = `<form method="dialog" class="form"><div class="cab"><h2>${titulo}</h2><button type="button" class="link" data-a="fechar">Fechar</button></div>${corpo}<p class="ruim largo" id="j-erro" role="alert"></p><div class="acoes largo"><button class="b">${botao}</button>${extra}</div></form>`; dlg.showModal(); }
+function janela(titulo, corpo, botao, extra = '') { dlg.innerHTML = `<form method="dialog" class="form"><div class="cab"><h2>${titulo}</h2><button type="button" class="link" data-a="fechar">Fechar</button></div>${corpo}<p class="ruim largo" id="j-erro" role="alert"></p><div class="acoes largo"><button class="b">${botao}</button>${extra}</div></form>`; dlg.oninput = null; dlg.showModal(); }
 let salvarJanela = () => {};
 const opc = (l, s) => l.map(([v, t]) => `<option value="${E(v)}" ${v === s ? 'selected' : ''}>${E(t)}</option>`).join('');
 // imp: impressões que passam a ser deste pedido assim que ele é criado.
@@ -460,10 +524,10 @@ function exemplos() {
 }
 
 /* ---------- Navegação e eventos ---------- */
-const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, estoque: vEstoque, ajustes: vAjustes };
+const T = { hoje: vHoje, preco: vPreco, pedidos: vPedidos, catalogo: vCatalogo, estoque: vEstoque, ajustes: vAjustes };
 function mostrar(anima) {
   const trava = trancado(); chaveVista = chaveMaq(); document.body.classList.toggle('fora', trava); $('meta[name=theme-color]').content = trava ? '#143231' : '#E9EEEC';
-  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') { pintarAjustes(true); vistaImp = ''; pintarImpressora(); verAgente(); }
+  $('#tela').innerHTML = trava ? vEntrar() : T[tela](); if (!trava && tela === 'preco') saida(anima); if (!trava && tela === 'ajustes') { pintarAjustes(true); vistaImp = ''; pintarImpressora(); verAgente(); } if (!trava && tela === 'catalogo' && anima) buscarVitrine();
   $('#tela').classList.toggle('anima', !!anima); $('nav').style.setProperty('--i', Object.keys(T).indexOf(tela)); $$('nav [data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
 }
 const parado = matchMedia('(prefers-reduced-motion: reduce)');
@@ -507,6 +571,16 @@ const A = {
   corrigirPeca() { digitar = true; mostrar(); $('#c-g').focus(); },
   virarKit() { const q = Math.round(lerNumero($('#p-qtd').value)); $('#p-mesas').value = q; $('#p-qtd').value = 1; dlg.oninput({ target: $('#p-qtd') }); },
   loteKit() { calc.mesas = Math.max(2, Math.round(calc.lote)); calc.lote = 1; digitar = true; mostrar(); },
+  novoItem: () => janelaItem({}), editarItem: (b) => janelaItem(vit.itens.find((x) => x.id === b.dataset.id)), dadosLoja: () => janelaLoja(), relerVitrine() { vitErro = false; mostrar(true); },
+  async copiarLink() { try { await navigator.clipboard.writeText(`https://${ENDERECO}`); toast('Link copiado. Cole na bio do Instagram.'); } catch { toast(ENDERECO); } },
+  async moverItem(b) {
+    const l = [...vit.itens], i = l.findIndex((x) => x.id === b.dataset.id), j = i + +b.dataset.d; if (j < 0 || j >= l.length) return; const antes = vit.itens; [l[i], l[j]] = [l[j], l[i]];
+    const novo = l.map((x, k) => ({ ...x, ordem: k })), muda = novo.filter((x) => antes.find((y) => y.id === x.id).ordem !== x.ordem); vit.itens = novo; mostrar(); ($(`[data-a=moverItem][data-id="${b.dataset.id}"][data-d="${b.dataset.d}"]:not(:disabled)`) || $(`[data-a=moverItem][data-id="${b.dataset.id}"]:not(:disabled)`))?.focus();
+    try { await ordenar(muda); } catch { toast('Não deu para mudar a ordem. Confira a internet.'); buscarVitrine(); }
+  },
+  async apagarItem(b) { const x = vit.itens.find((y) => y.id === dlg.dataset.item); if (b.dataset.certeza !== '1') { b.dataset.certeza = '1'; b.textContent = 'Toque de novo para apagar'; return; } b.disabled = true; try { await apagarItem(x); vit.itens = vit.itens.filter((y) => y !== x); dlg.close(); mostrar(); toast('Peça apagada do catálogo'); } catch { b.disabled = false; $('#j-erro').textContent = 'Não deu para apagar. Confira a internet.'; } },
+  venderItem() { const x = vit.itens.find((y) => y.id === dlg.dataset.item), f = fontes().find((y) => mesmoNome(y.nome, x.nome)); dlg.close(); janelaPedido({ nome: x.nome, ...(x.preco ? { preco: Number(x.preco) } : {}) }, { manual: 10, extras: 0, g: 0, h: 0, m: 0, qtd: 1, mesas: 1, ...f, nome: x.nome, lote: 1, junto: true }); },
+  async levarCatalogo() { lerCalc(); if (!vit) await buscarVitrine(); if (!vit) return toast('Sem conexão. O catálogo fica na nuvem.'); const c = custo(calc, db.cfg).total, p = calc.cobrar || preco(c, db.cfg.canais[0], db.cfg.margem); ir('catalogo'); janelaItem({ nome: calc.nome, preco: p }); },
   avisos: () => janelaAvisos(), recarregar: () => location.reload(),
   async ligarAvisos(b) { b.disabled = true; b.textContent = 'Ativando'; try { const ok = await ligarAvisos(sessaoAtual().uid); toast(ok ? 'Notificações ativadas' : 'O navegador não permitiu as notificações.'); } catch { toast('Não deu para ativar agora. Tente de novo.'); } sitAvisos = await situacao(); pintarAvisos(); },
   async desligarAvisos() { try { await desligarAvisos(); toast('Notificações desativadas'); } catch { toast('Sem conexão. Tente de novo.'); } sitAvisos = await situacao(); pintarAvisos(); },
@@ -514,7 +588,7 @@ const A = {
     const antes = { ...o }; salvar('pedidos', { ...o, status: s, entregueEm: s === 'Entregue' ? iso() : null }); mostrar(); $(`.pedido [data-id="${o.id}"]`)?.closest('.pedido').classList.add('subiu'); const falta = s === 'Entregue' ? deve({ ...o, pago: o.pago ?? 0 }) : 0; if (falta && o.pago == null) salvar('pedidos', { ...achar('pedidos', o.id), pago: 0 }); if (falta) mostrar(); toast(falta ? `Entregue. Falta receber ${R(falta)}.` : s === 'Entregue' ? `Entregue. Mais ${R(ficaParaEle(o))} para você.` : `Agora: ${s.toLowerCase()}`, () => salvar('pedidos', antes)); },
   recebi(b) { const antes = { ...achar('pedidos', b.dataset.id) }, v = deve(antes); salvar('pedidos', { ...antes, pago: antes.preco * antes.qtd }); mostrar(); toast(`Recebido: ${R(v)}`, () => salvar('pedidos', antes)); },
   canal(b) { const de = valorDe($('.calc .preco')); canal = +b.dataset.i; saida(); contar($('.calc .preco'), de, valorDe($('.calc .preco'))); $(`[data-a=canal][data-i="${canal}"]`).focus(); },
-  salvarPeca() { lerCalc(); if (!calc.nome) { digitar = true; mostrar(); $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; usarFonte(x.id); guardada = null; mostrar(); toast('Peça guardada no catálogo');
+  salvarPeca() { lerCalc(); if (!calc.nome) { digitar = true; mostrar(); $('#c-nome').focus(); return toast('Dê um nome à peça para guardar.'); } const { cobrar, lote, junto, ...p } = calc, arq = blob, x = salvar('pecas', { ...(catalogo ? achar('pecas', catalogo) : {}), ...p }); blob = null; usarFonte(x.id); guardada = null; mostrar(); toast('Peça guardada');
     if (arq) guardar(x.id, arq).then((r) => { if (r.nuvem) salvar('pecas', { ...achar('pecas', x.id), arq: { ...x.arq, nuvem: true } }); if (!r.aqui && !r.nuvem) toast('A peça foi guardada, mas o arquivo não coube neste aparelho.'); }); },
   async baixarArq(b) { const p = achar('pecas', b.dataset.id); try { const f = await pegar(p.id); if (!f) throw 0; baixar(f, p.arq.nome); } catch { toast('Este arquivo está em outro aparelho ou a internet caiu.'); } },
   abrirPeca(b) { usarFonte(b.dataset.id); ir('preco'); },
@@ -524,7 +598,7 @@ const A = {
   porta(b) { porta.email = $('#e-mail')?.value || porta.email; porta.modo = b.dataset.m; porta.erro = ''; mostrar(); $('#fentrar input:not([hidden])')?.focus(); }, tour: mostrarTour,
   todos() { todos = true; mostrar(); }, exemplos() { exemplos(); mostrar(true); }, limparEx() { limparExemplos(); if (!temNuvem()) Object.assign(maquina, { estado: null, visto: null, lista: [] }); catalogo = null; mostrar(true); toast('Exemplos apagados'); },
   baixar() { baixar(new Blob([JSON.stringify(db)], { type: 'application/json' }), `willabprint-copia-${iso()}.json`); },
-  async sair() { await desligarAvisos().catch(() => {}); if (await sair()) { rascunho = {}; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
+  async sair() { await desligarAvisos().catch(() => {}); if (await sair()) { rascunho = {}; vit = null; ir('hoje'); } else toast('Sem conexão. Tente sair de novo quando a internet voltar.'); },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
 document.addEventListener('input', (e) => { if (e.target.closest('#fcalc')) { lerCalc(); saida(); } if (e.target.closest('#fcfg')) { if (/^[at]-/.test(e.target.id)) rascunho[e.target.id] = e.target.value; pintarAjustes(); } });
