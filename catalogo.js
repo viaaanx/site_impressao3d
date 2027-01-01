@@ -47,8 +47,10 @@ document.addEventListener('click', async (e) => {
   else if (e.target.closest('.fechar') || e.target === dlg) fechar();
   else if (e.target.closest('[data-enviar]')) { const u = location.href, n = $('#p-nome').textContent; try { if (navigator.share) await navigator.share({ title: n, url: u }); else { await navigator.clipboard.writeText(u); recado('Link copiado.'); } } catch {} }
 });
-contatos();
+const espera = (v) => ['#falar', '#falar2'].forEach((q) => { $(q).style.visibility = v ? 'hidden' : ''; }); // o botão só aparece quando já se sabe o contato certo
+contatos(); espera(true);
 try {
   const [[l], i] = await Promise.all([ler(`loja?slug=eq.${LOJA}&select=nome,frase,whatsapp,instagram`), ler(`vitrine?loja=eq.${LOJA}&select=id,nome,descricao,preco,categoria,tamanho,cores,fotos,pronta&order=ordem,criado.desc`)]);
   if (l) loja = l; itens = i; contatos(); grade(); rota();
 } catch { $('#grade').innerHTML = '<li class="nada"><h2>Não deu para carregar as peças</h2><p>Confira a internet e tente de novo.</p><button type="button" class="b" onclick="location.reload()">Tentar de novo</button></li>'; }
+espera(false);
